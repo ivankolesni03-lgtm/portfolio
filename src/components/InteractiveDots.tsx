@@ -122,8 +122,6 @@ export function InteractiveDots({
   const [openIdx, setOpenIdx] = useState<number | null>(null)
   const [phase, setPhase] = useState<'in' | 'open' | 'closing'>('in')
   const [lang] = useState<Lang>('de')
-  const [showHint, setShowHint] = useState(false)
-  const hintShownRef = useRef(false)
   const circlesRef = useRef<{ id: number; x: number; y: number; iconIndex: number }[]>([])
   const [circleItems, setCircleItems] = useState<{ id: number; x: number; y: number; iconIndex: number }[]>([])
   const simulationRef = useRef<ReturnType<typeof setInterval> | null>(null)
@@ -439,18 +437,12 @@ export function InteractiveDots({
     }
   }, [])
 
-  const dismissHint = useCallback(() => {
-    setShowHint(false)
-    try { localStorage.setItem('toolkit-hint-seen', '1') } catch {}
-  }, [])
-
   const openOverlay = useCallback((idx: number) => {
-    dismissHint()
     setOpenIdx(idx)
     document.body.style.overflow = 'hidden'
     document.body.classList.add('toolkit-overlay-open')
     requestAnimationFrame(() => requestAnimationFrame(() => setPhase('open')))
-  }, [dismissHint])
+  }, [])
 
   // Immediately re-derives hover/neighbor state from the real (tracked) cursor
   // position, without needing a fresh mousemove event over the section. Used
@@ -530,11 +522,6 @@ export function InteractiveDots({
     const entering = rect.top > 0 && rect.top < scrollVh
     setIsEntering(entering)
 
-    // One-time onboarding hint: nudge visitors that icons are clickable
-    if (entering && !hintShownRef.current && typeof window !== 'undefined' && !localStorage.getItem('toolkit-hint-seen')) {
-      hintShownRef.current = true
-      setTimeout(() => setShowHint(true), 700)
-    }
     
     // Only stop simulation if user has actively interacted
     if (userInteractedRef.current) {
@@ -785,8 +772,6 @@ export function InteractiveDots({
   return (
     <>
       <style>{`
-        @keyframes toolkitHintIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
-        @keyframes toolkitHintPulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.4; transform: scale(1.6); } }
         @keyframes toolkitHalo { 0% { box-shadow: 0 0 0 0 rgba(255,255,255,0.45); } 100% { box-shadow: 0 0 0 16px rgba(255,255,255,0); } }
         .toolkit-icon-halo { animation: toolkitHalo 0.9s ease-out; }
       `}</style>
@@ -826,35 +811,6 @@ export function InteractiveDots({
                 <div aria-hidden="true" style={{ position: 'absolute', top: 0, bottom: 0, left: 0, width: '13vw', zIndex: 15, pointerEvents: 'none', background: 'linear-gradient(to right, rgba(0,0,0,0.85) 0%, rgba(0,0,0,0.5) 45%, rgba(0,0,0,0.18) 78%, transparent 100%)' }} />
                 <div aria-hidden="true" style={{ position: 'absolute', top: 0, bottom: 0, right: 0, width: '13vw', zIndex: 15, pointerEvents: 'none', background: 'linear-gradient(to left, rgba(0,0,0,0.85) 0%, rgba(0,0,0,0.5) 45%, rgba(0,0,0,0.18) 78%, transparent 100%)' }} />
               </>
-            )}
-            {showHint && (
-              <div
-                onClick={dismissHint}
-                style={{
-                  position: 'absolute',
-                  top: isMobile ? 'calc(var(--mobile-section-top) + 76px)' : 'calc(9vw + 92px)',
-                  left: isMobile ? 'var(--mobile-section-x)' : '9vw',
-                  zIndex: 21,
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 8,
-                  padding: '8px 14px',
-                  borderRadius: 999,
-                  background: 'rgba(255,255,255,0.08)',
-                  border: '1px solid rgba(255,255,255,0.25)',
-                  backdropFilter: 'blur(6px)',
-                  WebkitBackdropFilter: 'blur(6px)',
-                  color: '#fff',
-                  fontSize: 12,
-                  fontWeight: 600,
-                  letterSpacing: '0.02em',
-                  cursor: 'pointer',
-                  animation: 'toolkitHintIn 0.5s cubic-bezier(0.16,1,0.3,1) both',
-                }}
-              >
-                <span style={{ width: 6, height: 6, borderRadius: '50%', background: '#fff', animation: 'toolkitHintPulse 1.6s ease-in-out infinite', flexShrink: 0 }} />
-                {lang === 'de' ? 'Icons antippen für Details' : 'Tap icons for details'}
-              </div>
             )}
           </div>
         </section>

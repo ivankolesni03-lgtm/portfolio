@@ -273,7 +273,7 @@ export function PasswordGate({ onUnlock }: PasswordGateProps) {
           </p>
         </div>
 
-        {/* Experience Designer label - matches Hero animation start position, static */}
+        {/* Creative Strategist label - matches Hero animation start position, static */}
         <div
           style={{
             position: 'fixed',
@@ -290,7 +290,7 @@ export function PasswordGate({ onUnlock }: PasswordGateProps) {
             fontSize: isMobile ? 'clamp(20px, 6.4vw, 34px)' : 'clamp(28px, 2.7vw, 46px)',
           }}
         >
-          Experience<br />Designer
+          Creative<br />Strategist
         </div>
 
         <style jsx>{`

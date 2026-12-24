@@ -599,8 +599,8 @@ export function Hero({ access = 'default' }: { access?: HeroAccess }) {
   const gmeCaseAnimRef = useRef<number | null>(null)
   const gmeLetterRef = useRef<HTMLDivElement>(null)
   const normalDescriptorRef = useRef<HTMLDivElement>(null)
-  const expScramble = useScramble('Experience')
-  const desScramble = useScramble('Designer')
+  const expScramble = useScramble('Creative')
+  const desScramble = useScramble('Strategist')
   const expScrambleRef = useRef(expScramble.scrambleTo)
   const desScrambleRef = useRef(desScramble.scrambleTo)
   useEffect(() => {
@@ -608,8 +608,8 @@ export function Hero({ access = 'default' }: { access?: HeroAccess }) {
     desScrambleRef.current = desScramble.scrambleTo
   }, [desScramble.scrambleTo, expScramble.scrambleTo])
   const handleHeaderHover = useCallback(() => {
-    expScrambleRef.current('Experience')
-    desScrambleRef.current('Designer')
+    expScrambleRef.current('Creative')
+    desScrambleRef.current('Strategist')
   }, [])
   const isGmeMode = access === 'gme'
   const heroViewportHeight = isMobile ? visualVh : vh
@@ -675,8 +675,8 @@ export function Hero({ access = 'default' }: { access?: HeroAccess }) {
   const gmeTitleLineHeight = 1.12 + ((isMobile ? 1.2 : 1.34) - 1.12) * revealProgress
   const gmeLetterEndGap = 0
   const gmeLetterMarginTop = gmeLetterEndGap + ((isMobile ? 12 : 24) - gmeLetterEndGap) * (1 - revealProgress)
-  const gmeProcessDisplay = isGmeMode ? waveToTitleCase('Experience', gmeCaseProgress) : expScramble.display
-  const gmeDesignerDisplay = isGmeMode ? waveToTitleCase('Designer', gmeCaseProgress) : desScramble.display
+  const gmeProcessDisplay = isGmeMode ? waveToTitleCase('Creative', gmeCaseProgress) : expScramble.display
+  const gmeDesignerDisplay = isGmeMode ? waveToTitleCase('Strategist', gmeCaseProgress) : desScramble.display
   const descriptorOpacity = descFade
   const trailBlur = blurProgress * 20
 

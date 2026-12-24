@@ -7,8 +7,8 @@ import { getSiteUrl } from "@/lib/seo";
 
 const siteUrl = getSiteUrl();
 const personName = "Ivan Kolesnikov";
-const pageTitle = "Ivan Kolesnikov | Experience Designer Portfolio";
-const pageDescription = "Official portfolio of Ivan Kolesnikov, Experience Designer focused on generative AI, communication, multimedia storytelling, and strategy.";
+const pageTitle = "Ivan Kolesnikov | Creative Strategist Portfolio";
+const pageDescription = "Official portfolio of Ivan Kolesnikov, Creative Strategist focused on generative AI, communication, multimedia storytelling, and strategy.";
 const ogImage = `${siteUrl}/logos/apple-touch-icon.png`;
 
 const personSchema = {
@@ -17,7 +17,7 @@ const personSchema = {
   name: personName,
   url: siteUrl,
   image: ogImage,
-  jobTitle: "Experience Designer",
+  jobTitle: "Creative Strategist",
   alumniOf: {
     "@type": "CollegeOrUniversity",
     name: "University of Hannover",
@@ -87,7 +87,7 @@ export const metadata: Metadata = {
   keywords: [
     "Ivan Kolesnikov",
     "Ivan Kolesnikov portfolio",
-    "Experience Designer",
+    "Creative Strategist",
     "Generative AI",
     "Integrated Media and Communication",
     "Creative communication",
