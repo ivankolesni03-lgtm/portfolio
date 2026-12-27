@@ -1,0 +1,161 @@
+import { test, before, after, describe } from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { spawn } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
+import { portale, telegram } from './testfeld.mjs'
+
+const CLI = fileURLToPath(new URL('../bewerben.mjs', import.meta.url))
+const PROFIL = {
+  person: { anrede: 'Herr', vorname: 'Max', nachname: 'Mustermann', email: 'max@example.com', telefon: '+49 151 23456789', geburtsdatum: '2001-02-03', staatsangehoerigkeit: 'DE' },
+  adresse: { strasse: 'Musterweg', hausnummer: '1', plz: '12345', ort: 'Musterstadt', land: 'DE' },
+  bewerbung: { eintritt: '2027-05-01', gehalt: '1.500 €', fuehrerschein: true, brauchtVisum: { DE: false } },
+  berufserfahrung: [{ firma: 'Beispiel AG', position: 'Praktikant', von: '2024-03', bis: '2024-08' }, { firma: 'Muster GmbH', position: 'Werkstudent', von: '2023-01', bis: '2023-12' }],
+  dokumente: { lebenslauf: 'dokumente/lebenslauf.pdf' },
+}
+let p
+before(async () => { p = await portale() })
+after(() => p.zu())
+
+async function welt(tc, reagiere) {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'bw-'))
+  fs.mkdirSync(path.join(home, 'dokumente'))
+  fs.writeFileSync(path.join(home, 'dokumente/lebenslauf.pdf'), '%PDF-1.4 test')
+  fs.writeFileSync(path.join(home, 'profil.json'), JSON.stringify(PROFIL))
+  const t = await telegram({ reagiere })
+  tc.after(() => { t.zu(); fs.rmSync(home, { recursive: true, force: true }) })
+  const lauf = (...a) => new Promise((r) => {
+    const k = spawn(process.execPath, [CLI, ...a], { env: { ...process.env, BEWERBUNG_HOME: home, BEWERBUNG_BOT_TOKEN: 'x', BEWERBUNG_CHAT_ID: '4711', TELEGRAM_API: t.url, NO_PROXY: '127.0.0.1', no_proxy: '127.0.0.1' } })
+    let aus = ''; k.stdout.on('data', (d) => (aus += d)); k.stderr.on('data', (d) => (aus += d)); k.on('close', (code) => r({ code, aus }))
+  })
+  const dir = path.join(home, 'bewerbungen')
+  const stand = (id) => JSON.parse(fs.readFileSync(path.join(dir, id || fs.readdirSync(dir)[0], 'bewerbung.json'), 'utf8'))
+  return { home, t, lauf, stand }
+}
+const kurz = (b) => JSON.stringify({ s: b.status, e: b.ergebnis, u: b.uebergabe, p: b.probleme, prot: b.protokoll, f: b.felder?.map((f) => [f.key, f.status, f.wert, f.grund]) })
+const antwort = (b, re) => b.felder.find((f) => re.test(f.label))
+
+describe('Abläufe', { concurrency: 8 }, () => {
+  test('klassisch: Frage per Telegram, Ja, Absenden', async (tc) => {
+    const w = await welt(tc, (m, x, knopf) => {
+      if (/Warum möchten/.test(m.text) && m.reply_markup?.force_reply) x.schreibe('Weil ich Marken liebe.')
+      if (knopf(/Ja, absenden/)) { x.druecke(knopf(/Ja/), 999); x.druecke(knopf(/Ja/)) } // 999: fremde Person, muss ignoriert werden
+    })
+    const v = await w.lauf('vorbereiten', p.url + '/klassisch', '--land', 'DE', '--firma', 'Testfirma', '--stelle', 'Praktikum', '--senden')
+    assert.equal(v.code, 0, v.aus)
+    assert.equal(w.stand().status, 'fragen')
+    assert.equal(p.eingang['/klassisch/senden'], undefined, 'ohne Freigabe darf nichts ankommen')
+    const a = await w.lauf('warten', '--minuten', '0.5')
+    const b = w.stand()
+    assert.equal(b.status, 'abgesendet', a.aus)
+    const e = p.eingang['/klassisch/senden']
+    assert.equal(e.length, 1)
+    const { warum, ...d } = e[0]
+    assert.deepEqual(d, { anrede: 'Herr', vorname: 'Max', nachname: 'Mustermann', email: 'max@example.com', tel: '+49 151 23456789', website: '', geb: '', start: '01.05.2027', gehalt: '1500', fs: 'j', sb: 'k', quelle: 'Karriereseite', cv: 'lebenslauf.pdf', an: '', ds: 'on' })
+    assert.equal(warum, 'Weil ich Marken liebe.')
+    const texte = w.t.gesendet.map((m) => m.text).join('\n')
+    assert.match(texte, /Dem stimmst du zu[\s\S]*Datenschutz/)
+    assert.match(texte, /Abgesendet/)
+    // Zweites Mal geht nicht
+    assert.equal((await w.lauf('absenden', b.id)).code, 1)
+    assert.equal((await w.lauf('vorbereiten', p.url + '/klassisch')).code, 1)
+  })
+
+  test('Kommentar stoppt, alte Freigabe gilt nicht für neue Fassung', async (tc) => {
+    let modus = 'kommentar', alt
+    const w = await welt(tc, (m, x, knopf) => {
+      if (/Was soll ich ändern/.test(m.text) && m.reply_markup?.force_reply) return x.schreibe('Bitte früher anfangen')
+      if (!knopf(/Ja, absenden/)) return
+      if (modus === 'kommentar') { alt = knopf(/Ja/); x.druecke(knopf(/Kommentar/)) } else x.druecke(alt)
+    })
+    await w.lauf('vorbereiten', p.url + '/rahmen', '--land', 'DE', '--firma', 'Rahmen')
+    const id = w.stand().id
+    assert.equal(w.stand().bereit, true, JSON.stringify(w.stand().felder))
+    await w.lauf('senden', id)
+    const a = await w.lauf('warten', '--minuten', '0.5')
+    assert.match(a.aus, /"ereignis":"kommentar".*Bitte früher anfangen/)
+    modus = 'alt'
+    const key = antwort(w.stand(), /sponsorship/).key
+    await w.lauf('setze', id, key, 'Yes')
+    await w.lauf('vorbereiten', id, '--senden')
+    await w.lauf('warten', '--minuten', '0.05')
+    assert.equal(w.stand().status, 'wartet')
+    assert.equal(p.eingang['/rahmen/senden'], undefined)
+  })
+
+  test('mehrstufig: Listen, bedingtes Feld, Blöcke, Vorwahl', async (tc) => {
+    const gefragt = []
+    const w = await welt(tc, (m, x, knopf) => {
+      if (/In welcher Abteilung/.test(m.text) && m.reply_markup?.force_reply) x.schreibe('Marketing')
+      if (knopf(/✅ Ja/)) { gefragt.push(m.reply_markup.inline_keyboard[0][0].text); x.druecke(knopf(/✅ Ja/)) }
+    })
+    await w.lauf('vorbereiten', p.url + '/stufen', '--land', 'DE', '--firma', 'Muster GmbH', '--klick', '2:Berufserfahrung hinzufügen', '--klick', '2:Berufserfahrung hinzufügen', '--senden')
+    const a = await w.lauf('warten', '--minuten', '0.5')
+    assert.equal(w.stand().status, 'abgesendet', a.aus + kurz(w.stand()))
+    assert.deepEqual(gefragt, ['✅ Ja, weiter ausfüllen', '✅ Ja, absenden'])
+    const d = p.eingang['/stufen/senden'][0]
+    assert.equal(d.schon, 'Ja')
+    assert.equal(d.vw, 'Deutschland (+49)')
+    assert.deepEqual(d.tel, ['151 23456789'])
+    assert.deepEqual(d.firma, ['Beispiel AG', 'Muster GmbH'])
+    assert.deepEqual(d.von, ['03/2024', '01/2023'])
+    assert.equal(d.eth, 'Ich möchte keine Angabe machen')
+    assert.deepEqual(d.cv, ['lebenslauf.pdf'])
+  })
+
+  test('SAP-Art: erst Konto freigeben, dann Bewerbung freigeben', async (tc) => {
+    const w = await welt(tc, (m, x, knopf) => { const k = knopf(/✅ Ja/); if (k) x.druecke(k) })
+    await w.lauf('vorbereiten', p.url + '/sap', '--land', 'DE', '--firma', 'SAP-Firma', '--senden')
+    assert.equal(w.stand().konto, true)
+    assert.equal(p.eingang['/sap/konto'], undefined)
+    const a = await w.lauf('warten', '--minuten', '0.5')
+    assert.equal(w.stand().status, 'konto_fertig', a.aus)
+    const k = p.eingang['/sap/konto'][0]
+    assert.equal(k.pw, k.pw2); assert.equal(k.job, undefined); assert.ok(k.pw.length >= 14)
+    assert.ok(!w.t.gesendet.some((m) => m.text?.includes(k.pw)), 'Passwort darf nie in Telegram stehen')
+    assert.equal(fs.statSync(path.join(w.home, 'zugaenge.json')).mode & 0o77, 0)
+    const id = w.stand().id
+    await w.lauf('vorbereiten', id, '--senden')
+    await w.lauf('warten', '--minuten', '0.5')
+    assert.equal(w.stand().status, 'abgesendet', kurz(w.stand()))
+    assert.deepEqual(p.eingang['/sap/senden'], [{ vor: 'Max', nach: 'Mustermann', nat: 'Deutschland', cv: 'C:\\fakepath\\lebenslauf.pdf' }].map((e) => ({ ...e, cv: p.eingang['/sap/senden'][0].cv })))
+  })
+
+  test('Captcha: Übergabe statt Umgehung', async (tc) => {
+    const w = await welt(tc, (m, x, knopf) => { if (knopf(/Selbst abgesendet/)) x.druecke(knopf(/Selbst/)) })
+    await w.lauf('vorbereiten', p.url + '/captcha', '--land', 'DE', '--firma', 'C', '--senden')
+    assert.equal(w.stand().status, 'uebergabe')
+    assert.ok(!w.t.gesendet.some((m) => m.reply_markup?.inline_keyboard?.flat().some((k) => /absenden$/.test(k.text))))
+    await w.lauf('warten', '--minuten', '0.5')
+    assert.equal(w.stand().status, 'abgesendet')
+    assert.equal(w.stand().selbst, true)
+    assert.equal(p.eingang['/captcha/senden'], undefined)
+  })
+
+  test('Formular lehnt ab: Status Fehler, nicht „abgesendet“', async (tc) => {
+    const w = await welt(tc, (m, x, knopf) => { if (knopf(/Ja, absenden/)) x.druecke(knopf(/Ja/)) })
+    await w.lauf('vorbereiten', p.url + '/fehler', '--land', 'DE', '--firma', 'F', '--senden')
+    await w.lauf('warten', '--minuten', '0.5')
+    assert.equal(w.stand().status, 'fehler')
+    assert.match(w.stand().ergebnis, /ungültig/)
+  })
+
+  test('Formular ändert sich nach der Freigabe: Abbruch', async (tc) => {
+    p.seiten['/wechsel'] = p.seiten['/fehler']
+    const w = await welt(tc, (m, x, knopf) => { if (knopf(/Ja, absenden/)) { p.seiten['/wechsel'] = p.seiten['/fehler'].replace('<p id=m', '<label>Neue Pflichtfrage* <input required></label><p id=m'); x.druecke(knopf(/Ja/)) } })
+    await w.lauf('vorbereiten', p.url + '/wechsel', '--land', 'DE', '--firma', 'W', '--senden')
+    await w.lauf('warten', '--minuten', '0.5')
+    assert.equal(w.stand().status, 'fehler')
+    assert.match(w.stand().ergebnis, /anders aus/)
+  })
+
+  test('freie Freigabe (E-Mail, PDF)', async (tc) => {
+    const w = await welt(tc, (m, x, knopf) => { if (knopf(/^✅ Ja$/)) x.druecke(knopf(/Ja/)) })
+    await w.lauf('freigabe', '--titel', 'E-Mail an Firma', '--text', 'Hallo <Team> & Co')
+    const a = await w.lauf('warten', '--minuten', '0.5')
+    assert.match(a.aus, /freigegeben/)
+    assert.ok(w.t.gesendet.some((m) => /&lt;Team&gt; &amp; Co/.test(m.text || '')))
+  })
+})

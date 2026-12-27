@@ -1,0 +1,61 @@
+# Bewerbungs-Assistent
+
+Füllt Bewerbungsformulare aus, schickt sie per Telegram zur Freigabe und sendet erst nach einem „Ja“ ab.
+
+**Dieses Repo ist öffentlich.** Profil, Lebenslauf, Zugangsdaten und Bewerbungen liegen deshalb in `~/.bewerbung` (oder `BEWERBUNG_HOME`) und gehören nie hierher.
+
+## Einrichten
+
+1. Node 22 oder neuer. Außerhalb der Claude-Cloud zusätzlich in diesem Ordner: `npm install && npx playwright install chromium`
+2. Umgebungsvariablen: `BEWERBUNG_BOT_TOKEN` (am besten ein eigener Bot von @BotFather) und `TELEGRAM_CHAT_ID`
+3. `node bewerben.mjs einrichten`, dann `~/.bewerbung/profil.json` ausfüllen und Dokumente nach `~/.bewerbung/dokumente` legen
+4. `node bewerben.mjs pruefen` zeigt, was noch fehlt
+
+## Ablauf (für Claude)
+
+```bash
+node bewerben.mjs vorbereiten "<Link zur Stelle>" --firma "<Firma>" --stelle "<Titel>" --land DE
+```
+
+`--land` ist das Land der Stelle und bestimmt Fragen zur Arbeitserlaubnis. Die Ausgabe zeigt je Feld `✓` ausgefüllt, `❗` offen, `·` freiwillig und leer; in eckigen Klammern steht der Schlüssel. Danach:
+
+1. Offene Freitexte entwerfen, nur mit Fakten aus dem Profil und der Anzeige: `setze <id> "<Schlüssel>" "<Text>"` oder mehrere mit `setze <id> --datei antworten.json`. Leer lassen: `--leer`. Eigenes Anschreiben: `vorbereiten <id> --anschreiben <pdf>`.
+2. `vorbereiten <id> --senden` schickt die Fassung. Übrige Pflichtfragen stellt der Bot selbst.
+3. `warten` im Hintergrund starten (Standard 110 Minuten). „Ja“ und beantwortete Fragen erledigt das Programm selbst. Es endet mit einem JSON-Ereignis, wenn Claude gebraucht wird:
+
+| Ereignis | Zu tun |
+|---|---|
+| `kommentar` | Wunsch umsetzen (`setze`), dann Schritt 2 |
+| `konto_fertig` | Falls nötig E-Mail bestätigen lassen, dann `vorbereiten <id> --senden` |
+| `fehler` | Meldung lesen, beheben, Schritt 2 |
+| `unklar` | Postfach prüfen lassen. Nie noch einmal absenden |
+| `freigegeben` (bei `freigabe`) | Das Freigegebene selbst ausführen |
+| `zeit_um` | `warten` erneut starten |
+
+Für E-Mail-Bewerbungen und PDF-Bogen, die Claude mit anderen Werkzeugen erstellt: `freigabe --titel "E-Mail an …" --text "…" --datei bogen.pdf`, dann `warten`.
+
+Blöcke wie „Berufserfahrung hinzufügen“ (SAP, Workday) öffnet `--klick "2:Berufserfahrung hinzufügen"` (Schritt:Knopftext, je Eintrag einmal). Die Einträge kommen der Reihe nach aus dem Profil.
+
+## Feste Regeln
+
+- Nichts geht ohne Freigabe ab. Die Freigabe gilt nur für genau diesen Inhalt samt Dateien, höchstens 72 Stunden und nur aus dem eigenen Chat.
+- Sieht das Formular beim Absenden anders aus, bricht es ab. Ohne klare Bestätigung heißt es „unklar“, und es wird nicht wiederholt.
+- Mehrstufige Portale speichern beim Weiterklicken schon einen Entwurf. Davor fragt der Bot einmal extra (abschaltbar: `einstellungen.entwuerfeErlaubt`).
+- Unbekanntes wird gefragt, nie geraten. Sensible Fragen: „keine Angabe“, leer oder nachfragen. Talentpool und Newsletter: nein.
+- Captchas werden nicht umgangen. Dann kommt eine Übergabe: am eigenen Rechner öffnet `uebergeben <id>` das ausgefüllte Formular, Captcha und letzter Klick bleiben beim Menschen.
+- Portale mit Code per E-Mail: einmal `login <Link>` am eigenen Rechner, die Anmeldung wird gemerkt.
+
+## Systeme
+
+Stand 27.12.2026, an echten Seiten geprüft, ohne etwas abzusenden. Einzelheiten in `lib/systeme.mjs`.
+
+| Stand | Systeme |
+|---|---|
+| Formular ausgelesen und testweise ausgefüllt | Greenhouse, Lever, Workable, Teamtailor, Recruitee, Personio, d.vinci, Umantis, eigene Formulare |
+| Formular nur ausgelesen | Ashby, softgarden (erster Schritt) |
+| Registrierung ausgefüllt, Bewerbung dahinter noch nicht gesehen | SAP SuccessFactors, Workday |
+| Nur Einstieg gesehen, Anmeldung per E-Mail-Code | Oracle Recruiting, JOIN |
+| Aus der Cloud nicht erreichbar | SmartRecruiters |
+| Noch nicht gesehen, allgemeine Erkennung | Taleo, iCIMS, Avature, onlyfy, rexx, concludis, HR4YOU, BITE, Refline, Ostendis, Dualoo |
+
+Tests mit nachgebauten Portalen und falschem Telegram-Server: `npm run pruefen`
