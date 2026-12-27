@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import * as sp from './speicher.mjs'
-import { merkbar, norm } from './zuordnung.mjs'
+import { merkbar, norm, passendeOption } from './zuordnung.mjs'
 
 // Zugang: Umgebungsvariablen oder die Datei, die „bewerben.mjs telegram“ anlegt (nur lokal, nie im Repo).
 const DATEI = () => sp.pfad('telegram-zugang.json')
@@ -139,7 +139,7 @@ export async function frage(b, f) {
   } else {
     m = await text([...kopf, ...(wahl.length ? ['', '<i>Möglich: ' + esc(kurz(wahl.join(' | '), 1500)) + '</i>'] : []), '', f.art === 'datei' ? '<i>Dafür fehlt ein Dokument im Profil. Schreib mir, was ich nehmen soll.</i>' : `<i>Antworte auf diese Nachricht.${f.maxLaenge ? ` Höchstens ${f.maxLaenge} Zeichen.` : ''}</i>`], { force_reply: true, input_field_placeholder: 'Deine Antwort' })
   }
-  b.wartetAuf = { art: 'frage', key: f.key, nachricht: m.message_id }
+  b.wartetAuf = { art: 'frage', key: f.key, nachricht: m.message_id, seit: m.date }
   sp.sichere(b)
 }
 
@@ -204,7 +204,7 @@ export async function verarbeite(u) {
     if (aktion === 'kom') {
       await antwort('')
       const m = await text('💬 Was soll ich ändern? Antworte auf diese Nachricht.', { force_reply: true, input_field_placeholder: 'Dein Kommentar' })
-      b.wartetAuf = { art: 'kommentar', nachricht: m.message_id }; sp.sichere(b); return null
+      b.wartetAuf = { art: 'kommentar', nachricht: m.message_id, seit: m.date }; sp.sichere(b); return null
     }
     if (aktion === 'ja' && (b.bereit === false || b.uebergabe || sp.planHash(b) !== hash)) { await antwort('Inzwischen hat sich etwas geändert. Ich schicke dir eine neue Fassung.', true); return { ereignis: 'veraltet', id } }
     await fertigeTastatur(q.message.message_id)
@@ -220,7 +220,8 @@ export async function verarbeite(u) {
   if (!t || t.startsWith('/')) return null
   const auf = u.message.reply_to_message?.message_id
   const offene = sp.alle().filter((b) => ['wartet', 'fragen', 'uebergabe'].includes(b.status))
-  const warten = offene.filter((b) => b.wartetAuf)
+  // Ohne direkte Antwort zählt nur, was nach der Frage kam. Alte, nie abgeholte Nachrichten sind keine Antwort.
+  const warten = offene.filter((b) => b.wartetAuf && !(u.message.date < b.wartetAuf.seit))
   const b = auf ? offene.find((b) => b.wartetAuf?.nachricht === auf || b.gesendet?.nachricht === auf) : warten.length === 1 ? warten[0] : null
   if (!b) {
     if (offene.length) await text('Zu welcher Bewerbung gehört das? Bitte direkt auf die passende Nachricht antworten.')
@@ -230,7 +231,11 @@ export async function verarbeite(u) {
     const f = b.felder.find((x) => x.key === b.wartetAuf.key)
     if (f.art === 'datei') { (b.kommentare ||= []).push({ zeit: new Date().toISOString(), text: `Zu „${f.label}“: ${t}` }); b.status = 'kommentar'; b.wartetAuf = null; sp.sichere(b); return { ereignis: 'kommentar', id: b.id, text: t } }
     if (f.maxLaenge && t.length > f.maxLaenge) { await text(`Das sind ${t.length} Zeichen, erlaubt sind ${f.maxLaenge}.`); await frage(b, f); return null }
-    return uebernimmAntwort(b, f, t)
+    let wert = t
+    if (f.art === 'haken') wert = /^(ja|yes)$/i.test(t) ? true : /^(nein|no)$/i.test(t) ? false : null
+    else if (f.optionen?.length) wert = passendeOption(f.optionen, [t])
+    if (wert === null) { await text('Das passt zu keiner der Möglichkeiten. Bitte wähle eine davon.'); await frage(b, f); return null }
+    return uebernimmAntwort(b, f, f.art === 'mehrfach' ? [wert] : wert)
   }
   ;(b.kommentare ||= []).push({ zeit: new Date().toISOString(), text: t })
   Object.assign(b, { status: 'kommentar', wartetAuf: null, freigabe: null, erinnern: null }); sp.sichere(b)

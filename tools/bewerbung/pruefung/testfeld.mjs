@@ -70,8 +70,10 @@ export async function portale() {
   return { url: `http://127.0.0.1:${srv.address().port}`, eingang, seiten, zu: () => { srv.close(); srv.closeAllConnections() } }
 }
 
-export async function telegram({ chat = 4711, reagiere }) {
+export async function telegram({ chat = 4711, reagiere, alt = [] }) {
   const gesendet = []; let updates = []; let id = 100; let uid = 1
+  const jetzt = () => Math.floor(Date.now() / 1000)
+  for (const text of alt) updates.push({ update_id: uid++, message: { message_id: ++id, date: jetzt() - 3600, from: { id: chat }, chat: { id: chat }, text } })
   const srv = http.createServer(async (req, res) => {
     const teile = []; for await (const c of req) teile.push(c)
     const typ = req.headers['content-type'] || '', methode = req.url.split('/').pop()
@@ -80,11 +82,11 @@ export async function telegram({ chat = 4711, reagiere }) {
     if (methode === 'getMe') return antworte({ username: 'test_bot' })
     if (methode === 'getUpdates') { updates = updates.filter((u) => u.update_id >= d.offset); if (!updates.length) await new Promise((r) => setTimeout(r, 100)); return antworte(updates) }
     if (methode.startsWith('send')) {
-      const m = { message_id: ++id, chat: { id: chat }, ...d }
+      const m = { message_id: ++id, date: jetzt(), chat: { id: chat }, ...d }
       gesendet.push({ methode, ...m })
       const welt = {
         druecke: (daten, von = chat) => updates.push({ update_id: uid++, callback_query: { id: 'q', from: { id: von }, data: daten, message: { message_id: m.message_id, chat: { id: von } } } }),
-        schreibe: (text, auf = m.message_id, von = chat) => updates.push({ update_id: uid++, message: { message_id: ++id, from: { id: von }, chat: { id: von }, text, reply_to_message: auf ? { message_id: auf } : undefined } }),
+        schreibe: (text, auf = m.message_id, von = chat) => updates.push({ update_id: uid++, message: { message_id: ++id, date: jetzt(), from: { id: von }, chat: { id: von }, text, reply_to_message: auf ? { message_id: auf } : undefined } }),
       }
       const knopf = (re) => d.reply_markup?.inline_keyboard?.flat().find((k) => re.test(k.text))?.callback_data
       reagiere?.(m, welt, knopf)

@@ -19,12 +19,12 @@ let p
 before(async () => { p = await portale() })
 after(() => p.zu())
 
-async function welt(tc, reagiere) {
+async function welt(tc, reagiere, alt) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'bw-'))
   fs.mkdirSync(path.join(home, 'dokumente'))
   fs.writeFileSync(path.join(home, 'dokumente/lebenslauf.pdf'), '%PDF-1.4 test')
   fs.writeFileSync(path.join(home, 'profil.json'), JSON.stringify(PROFIL))
-  const t = await telegram({ reagiere })
+  const t = await telegram({ reagiere, alt })
   tc.after(() => { t.zu(); fs.rmSync(home, { recursive: true, force: true }) })
   const lauf = (...a) => new Promise((r) => {
     const k = spawn(process.execPath, [CLI, ...a], { env: { ...process.env, BEWERBUNG_HOME: home, BEWERBUNG_BOT_TOKEN: 'x', BEWERBUNG_CHAT_ID: '4711', TELEGRAM_API: t.url, NO_PROXY: '127.0.0.1', no_proxy: '127.0.0.1' } })
@@ -121,6 +121,16 @@ describe('Abläufe', { concurrency: 8 }, () => {
     await w.lauf('warten', '--minuten', '0.5')
     assert.equal(w.stand().status, 'abgesendet', kurz(w.stand()))
     assert.deepEqual(p.eingang['/sap/senden'], [{ vor: 'Max', nach: 'Mustermann', nat: 'Deutschland', cv: 'C:\\fakepath\\lebenslauf.pdf' }].map((e) => ({ ...e, cv: p.eingang['/sap/senden'][0].cv })))
+  })
+
+  test('alte Nachrichten und unpassende Antworten zählen nicht', async (tc) => {
+    let n = 0
+    const w = await welt(tc, (m, x) => { if (/❓[^]*Neue Auswahl/.test(m.text)) x.schreibe(n++ ? 'blau' : 'Quatsch') }, ['/start', 'Hallo'])
+    p.seiten['/auswahl'] = p.seiten['/fehler'].replace('<p id=m', '<label>Neue Auswahl* <select required><option value="">Bitte wählen</option><option>Rot</option><option>Blau</option></select></label><p id=m')
+    await w.lauf('vorbereiten', p.url + '/auswahl', '--land', 'DE', '--firma', 'A', '--senden')
+    await w.lauf('warten', '--minuten', '0.2')
+    assert.equal(antwort(w.stand(), /Neue Auswahl/).wert, 'Blau', kurz(w.stand()))
+    assert.equal(n, 2)
   })
 
   test('Captcha: Übergabe statt Umgehung', async (tc) => {
