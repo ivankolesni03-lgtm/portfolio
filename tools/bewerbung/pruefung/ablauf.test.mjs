@@ -115,7 +115,7 @@ describe('Abläufe', { concurrency: 8 }, () => {
     const k = p.eingang['/sap/konto'][0]
     assert.equal(k.pw, k.pw2); assert.equal(k.job, undefined); assert.ok(k.pw.length >= 14)
     assert.ok(!w.t.gesendet.some((m) => m.text?.includes(k.pw)), 'Passwort darf nie in Telegram stehen')
-    assert.equal(fs.statSync(path.join(w.home, 'zugaenge.json')).mode & 0o77, 0)
+    if (process.platform !== 'win32') assert.equal(fs.statSync(path.join(w.home, 'zugaenge.json')).mode & 0o77, 0)
     const id = w.stand().id
     await w.lauf('vorbereiten', id, '--senden')
     await w.lauf('warten', '--minuten', '0.5')
@@ -149,6 +149,25 @@ describe('Abläufe', { concurrency: 8 }, () => {
     await w.lauf('warten', '--minuten', '0.5')
     assert.equal(w.stand().status, 'fehler')
     assert.match(w.stand().ergebnis, /anders aus/)
+  })
+
+  test('Telegram verbinden: nur der richtige Code zählt, Token bleibt unsichtbar', async (tc) => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'bw-'))
+    const t = await telegram({})
+    tc.after(() => { t.zu(); fs.rmSync(home, { recursive: true, force: true }) })
+    const TOKEN = '123456:' + 'x'.repeat(35)
+    const env = { ...process.env, BEWERBUNG_HOME: home, TELEGRAM_API: t.url, NO_PROXY: '127.0.0.1', no_proxy: '127.0.0.1' }
+    for (const k of ['BEWERBUNG_BOT_TOKEN', 'BEWERBUNG_CHAT_ID', 'TELEGRAM_BOT_TOKEN', 'TELEGRAM_CHAT_ID']) delete env[k]
+    const k = spawn(process.execPath, [CLI, 'telegram'], { env })
+    let aus = ''
+    k.stderr.on('data', (d) => (aus += d))
+    k.stdout.on('data', (d) => { aus += d; const c = /Code: (\d{6})/.exec(aus)?.[1]; if (c && !t.fertig) { t.fertig = true; t.privat('000000', 999); t.privat(c, 4711) } })
+    k.stdin.write(TOKEN + '\n')
+    const code = await new Promise((r) => k.on('close', r))
+    assert.equal(code, 0, aus)
+    assert.ok(!aus.includes(TOKEN))
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(home, 'telegram-zugang.json'), 'utf8')), { token: TOKEN, chat: '4711' })
+    assert.equal(t.gesendet.at(-1).chat_id, '4711')
   })
 
   test('freie Freigabe (E-Mail, PDF)', async (tc) => {

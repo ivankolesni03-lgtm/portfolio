@@ -93,5 +93,6 @@ export async function telegram({ chat = 4711, reagiere }) {
     gesendet.push({ methode, ...d }); antworte(true)
   })
   await new Promise((r) => srv.listen(0, '127.0.0.1', r))
-  return { url: `http://127.0.0.1:${srv.address().port}`, gesendet, zu: () => { srv.close(); srv.closeAllConnections() } }
+  const privat = (text, von) => updates.push({ update_id: uid++, message: { message_id: ++id, from: { id: von }, chat: { id: von, type: 'private' }, text } })
+  return { url: `http://127.0.0.1:${srv.address().port}`, privat, gesendet, zu: () => { srv.close(); srv.closeAllConnections() } }
 }

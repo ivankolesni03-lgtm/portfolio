@@ -5,13 +5,17 @@ import crypto from 'node:crypto'
 import * as sp from './speicher.mjs'
 import { merkbar, norm } from './zuordnung.mjs'
 
-const token = () => process.env.BEWERBUNG_BOT_TOKEN || process.env.TELEGRAM_BOT_TOKEN
-const chat = () => process.env.BEWERBUNG_CHAT_ID || process.env.TELEGRAM_CHAT_ID
+// Zugang: Umgebungsvariablen oder die Datei, die „bewerben.mjs telegram“ anlegt (nur lokal, nie im Repo).
+const DATEI = () => sp.pfad('telegram-zugang.json')
+let vorlaeufig = null
+const zugang = () => vorlaeufig || sp.lies(DATEI(), {})
+const token = () => vorlaeufig?.token || process.env.BEWERBUNG_BOT_TOKEN || zugang().token || process.env.TELEGRAM_BOT_TOKEN
+const chat = () => vorlaeufig?.chat || process.env.BEWERBUNG_CHAT_ID || zugang().chat || process.env.TELEGRAM_CHAT_ID
 export const bereit = () => !!(token() && chat())
 const BASIS = process.env.TELEGRAM_API || 'https://api.telegram.org'
 
 export async function api(methode, daten = {}, timeoutMs = 30000) {
-  if (!bereit()) throw new Error('Telegram ist nicht eingerichtet: BEWERBUNG_BOT_TOKEN und TELEGRAM_CHAT_ID als Umgebungsvariablen setzen.')
+  if (!bereit()) throw new Error('Telegram ist nicht eingerichtet: zuerst „node bewerben.mjs telegram“ ausführen.')
   const formular = daten instanceof FormData
   let r
   for (let versuch = 0; ; versuch++) {
@@ -27,6 +31,29 @@ export async function api(methode, daten = {}, timeoutMs = 30000) {
     if (r.error_code === 429 && versuch < 5) { await new Promise((x) => setTimeout(x, (r.parameters?.retry_after || 3) * 1000)); continue }
     throw new Error(`Telegram ${methode}: ${r.description}`)
   }
+}
+
+/** Verbindet den Bot: Wer den angezeigten Code an den Bot schickt, wird als Besitzer eingetragen. */
+export async function verbinde(neuerToken, zeige, minuten = 5) {
+  if (!/^\d+:[\w-]{30,}$/.test(neuerToken)) throw new Error('Das sieht nicht wie ein Bot-Token aus (Form: 123456789:ABC…).')
+  vorlaeufig = { token: neuerToken, chat: '0' }
+  try {
+    const { username } = await api('getMe')
+    const code = String(crypto.randomInt(100000, 1000000))
+    zeige(username, code)
+    let offset = 0
+    for (const ende = Date.now() + minuten * 60e3; Date.now() < ende;) {
+      for (const u of await api('getUpdates', { offset, timeout: 20, allowed_updates: ['message', 'callback_query'] }, 35000)) {
+        offset = u.update_id + 1
+        const m = u.message
+        if (m?.chat?.type !== 'private' || m.text?.trim() !== code) continue
+        sp.schreib(DATEI(), { token: neuerToken, chat: String(m.from.id) })
+        sp.schreib(sp.pfad('telegram.json'), { offset })
+        return username
+      }
+    }
+    throw new Error('Kein Code angekommen. Bitte noch einmal starten.')
+  } finally { vorlaeufig = null }
 }
 
 export const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')

@@ -6,8 +6,8 @@ Füllt Bewerbungsformulare aus, schickt sie per Telegram zur Freigabe und sendet
 
 ## Einrichten
 
-1. Node 22 oder neuer. Außerhalb der Claude-Cloud zusätzlich in diesem Ordner: `npm install && npx playwright install chromium`
-2. Umgebungsvariablen: `BEWERBUNG_BOT_TOKEN` (am besten ein eigener Bot von @BotFather) und `TELEGRAM_CHAT_ID`
+1. Node 22 oder neuer. In diesem Ordner `npm install`, danach `npx playwright install chromium`
+2. Bei @BotFather mit `/newbot` einen eigenen Bot anlegen. Dann im **eigenen Terminal** `node bewerben.mjs telegram` starten und den Token dort einfügen, nie in einen Chat. (In der Cloud stattdessen `BEWERBUNG_BOT_TOKEN` und `BEWERBUNG_CHAT_ID` als Umgebungsvariablen.)
 3. `node bewerben.mjs einrichten`, dann `~/.bewerbung/profil.json` ausfüllen und Dokumente nach `~/.bewerbung/dokumente` legen
 4. `node bewerben.mjs pruefen` zeigt, was noch fehlt
 
@@ -35,6 +35,8 @@ node bewerben.mjs vorbereiten "<Link zur Stelle>" --firma "<Firma>" --stelle "<T
 Für E-Mail-Bewerbungen und PDF-Bogen, die Claude mit anderen Werkzeugen erstellt: `freigabe --titel "E-Mail an …" --text "…" --datei bogen.pdf`, dann `warten`.
 
 Blöcke wie „Berufserfahrung hinzufügen“ (SAP, Workday) öffnet `--klick "2:Berufserfahrung hinzufügen"` (Schritt:Knopftext, je Eintrag einmal). Die Einträge kommen der Reihe nach aus dem Profil.
+
+Der Rechner muss an sein, solange `warten` läuft. Antworten von unterwegs hebt Telegram bis zu 24 Stunden auf, sie werden beim nächsten `warten` verarbeitet.
 
 ## Feste Regeln
 

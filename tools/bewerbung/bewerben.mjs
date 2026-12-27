@@ -4,6 +4,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
+import readline from 'node:readline'
+import { Writable } from 'node:stream'
 import * as sp from './lib/speicher.mjs'
 import * as tg from './lib/telegram.mjs'
 import * as br from './lib/browser.mjs'
@@ -145,10 +147,20 @@ const befehle = {
     for (const d of ['', 'dokumente', 'bewerbungen', 'sitzungen']) fs.mkdirSync(sp.pfad(d), { recursive: true, mode: 0o700 })
     const p = sp.pfad('profil.json')
     if (!fs.existsSync(p)) { fs.copyFileSync(path.join(HIER, 'profil.beispiel.json'), p); fs.chmodSync(p, 0o600); sage(`Profil angelegt: ${p} (Platzhalter bitte ersetzen)`) } else sage(`Profil vorhanden: ${p}`)
-    if (!tg.bereit()) return sage('Telegram: nicht eingerichtet (BEWERBUNG_BOT_TOKEN und TELEGRAM_CHAT_ID fehlen)')
+    if (!tg.bereit()) return sage('Telegram: noch nicht verbunden. Weiter mit: node bewerben.mjs telegram')
     const ich = await tg.api('getMe')
     await tg.text('👋 Der Bewerbungs-Assistent ist verbunden. Hier kommen Bewerbungen zur Freigabe an.')
     sage(`Telegram: verbunden als @${ich.username}`)
+  },
+  // Fragt den Token im Terminal ab, ohne ihn anzuzeigen. Gehört ins eigene Terminal, nicht in einen Chat.
+  async telegram() {
+    process.stdout.write('Bot-Token von @BotFather einfügen und Enter drücken (wird nicht angezeigt): ')
+    const rl = readline.createInterface({ input: process.stdin, output: new Writable({ write: (_, __, fertig) => fertig() }), terminal: !!process.stdin.isTTY })
+    const t = await new Promise((r) => { rl.once('line', r); rl.once('close', () => r('')) })
+    rl.close(); sage('')
+    await tg.verbinde(t.trim(), (name, code) => sage(`Bot gefunden: @${name}\nÖffne https://t.me/${name}, tippe auf Start und schick ihm diesen Code: ${code}`))
+    await tg.text('👋 Der Bewerbungs-Assistent ist verbunden. Hier kommen Bewerbungen zur Freigabe an.')
+    sage('Verbunden. Der Token liegt nur auf diesem Rechner.')
   },
   async pruefen() {
     const p = sp.profil(), leer = []
