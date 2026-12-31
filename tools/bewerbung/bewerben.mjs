@@ -249,7 +249,7 @@ const befehle = {
     if (b.art !== 'mail' || b.status !== 'freigegeben') throw new Error(`Nicht freigegeben (${b.status}).`)
     if (sp.planHash(b) !== b.freigabe?.hash || Date.now() - new Date(b.freigabe.zeit) > 72 * 3600e3) throw new Error('Freigabe gilt nicht mehr. Bitte neu senden.')
     b.status = 'sende'; sp.sichere(b)
-    sage(JSON.stringify({ to: [b.an], subject: b.betreff, body: b.text, attachments: b.dateien.map((d) => { const p = sp.dokument(d); return { filename: path.basename(p), content: `sha256:${crypto.createHash('sha256').update(fs.readFileSync(p)).digest('hex')}:${p}` } }) }, null, 2))
+    sage(JSON.stringify({ to: [b.an], subject: b.betreff, body: b.text, includeSignature: true, attachments: b.dateien.map((d) => { const p = sp.dokument(d); return { filename: path.basename(p), content: `sha256:${crypto.createHash('sha256').update(fs.readFileSync(p)).digest('hex')}:${p}` } }) }, null, 2))
   },
   // Wartet auf Antworten. „Ja“ und beantwortete Fragen erledigt das Programm selbst, nur Kommentare gehen zurück an Claude.
   async warten() {

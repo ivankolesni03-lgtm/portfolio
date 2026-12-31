@@ -80,6 +80,7 @@ describe('Abläufe', { concurrency: 8 }, () => {
     fs.writeFileSync(f, alt)
     const m = JSON.parse((await w.lauf('mailholen', id)).aus)
     assert.deepEqual([m.to, m.subject, m.body, m.attachments[0].filename], [['jobs@firma.example'], 'Initiativ', 'Hallo zusammen', 'lebenslauf.pdf'])
+    assert.equal(m.includeSignature, true)
     assert.equal((await w.lauf('mailholen', id)).code, 1, 'zweites Mal')
     assert.equal((await w.lauf('erledigt', id)).code, 0)
     assert.equal(w.stand().status, 'abgesendet')
