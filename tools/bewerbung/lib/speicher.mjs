@@ -54,7 +54,7 @@ const dateiHash = (p) => crypto.createHash('sha256').update(fs.readFileSync(p)).
 /** Fingerabdruck dessen, was der Nutzer freigibt. Ändert sich irgendetwas, gilt die Freigabe nicht mehr. */
 export function planHash(b) {
   const inhalt = {
-    art: b.art, url: b.url, firma: b.firma, stelle: b.stelle, knopf: b.absendeKnopf || '', start: !!b.startNoetig, text: b.text || '',
+    art: b.art, url: b.url, firma: b.firma, stelle: b.stelle, knopf: b.absendeKnopf || '', start: !!b.startNoetig, text: b.text || '', ...(b.art === 'mail' ? { an: b.an, betreff: b.betreff } : {}),
     felder: (b.felder || []).map((f) => [f.key, f.art === 'passwort' ? '(passwort)' : f.wert ?? null, f.zustimmung ? f.label : '']),
     dateien: [...(b.felder || []).filter((f) => f.art === 'datei').flatMap((f) => f.wert || []), ...(b.dateien || [])].map(dokument).map((p) => [path.basename(p), dateiHash(p)]),
   }

@@ -2,7 +2,7 @@
   "_hinweis": "Kopie liegt in ~/.bewerbung/profil.json. Leere Felder werden nie geraten, sondern gefragt. Datumsangaben: JJJJ-MM-TT.",
   "person": { "anrede": "", "titel": "", "vorname": "Max", "nachname": "Mustermann", "rufname": "", "email": "max@example.com", "telefon": "", "geburtsdatum": "", "geburtsort": "", "staatsangehoerigkeit": "DE" },
   "adresse": { "strasse": "", "hausnummer": "", "plz": "", "ort": "", "bundesland": "", "land": "DE" },
-  "links": { "portfolio": "", "linkedin": "", "xing": "", "github": "", "instagram": "" },
+  "links": { "portfolio": "", "portfolioPasswort": "", "linkedin": "", "xing": "", "github": "", "instagram": "" },
   "bewerbung": {
     "eintritt": "", "bis": "", "dauerMonate": null, "pflichtpraktikum": null, "gehalt": "", "kuendigungsfrist": "",
     "umzugsbereit": null, "fuehrerschein": null,

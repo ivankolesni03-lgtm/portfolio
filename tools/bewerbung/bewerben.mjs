@@ -2,6 +2,7 @@
 // Bewerbungs-Assistent: ausfüllen, per Telegram freigeben lassen, erst dann absenden. Anleitung: README.md
 import fs from 'node:fs'
 import path from 'node:path'
+import crypto from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import readline from 'node:readline'
@@ -16,10 +17,12 @@ const { values: o, positionals: [befehl, ziel, ...rest] } = parseArgs({
   allowPositionals: true,
   options: {
     firma: { type: 'string' }, stelle: { type: 'string' }, land: { type: 'string' }, quelle: { type: 'string' }, anschreiben: { type: 'string' },
-    klick: { type: 'string', multiple: true }, datei: { type: 'string', multiple: true }, titel: { type: 'string' }, text: { type: 'string' },
+    klick: { type: 'string', multiple: true }, datei: { type: 'string', multiple: true }, titel: { type: 'string' }, betreff: { type: 'string' }, textdatei: { type: 'string' }, text: { type: 'string' },
     minuten: { type: 'string' }, sichtbar: { type: 'boolean' }, senden: { type: 'boolean' }, json: { type: 'boolean' }, leer: { type: 'boolean' },
   },
 })
+// Führt Claude nach dem Ja mit eigenen Werkzeugen aus (z. B. Gmail), nicht der Browser.
+const vonHand = (b) => ['frei', 'mail'].includes(b.art)
 const sage = (...x) => console.log(...x)
 const zeile = (f) => `${{ ok: '✓', offen: '❗', leer: '·' }[f.status] || ' '}${f.pflicht ? '*' : ' '} [${f.key}] ${f.status === 'ok' ? '= ' + JSON.stringify(f.wert) : f.grund || ''}${f.status !== 'ok' && f.optionen ? `  Optionen: ${f.optionen.slice(0, 12).join(' | ')}${f.optionen.length > 12 ? ` … (${f.optionen.length})` : ''}` : ''}`
 
@@ -218,12 +221,42 @@ const befehle = {
     const b = { id: sp.neueId(), art: 'frei', titel: o.titel, text: o.text || '', dateien: (o.datei || []).map((d) => path.resolve(d)), erstellt: new Date().toISOString() }
     await tg.sende(b); sage(b.id)
   },
+  // Initiativbewerbung per E-Mail. Neu: mail <adresse> …, geänderte Fassung: mail <id> …
+  async mail() {
+    let b
+    if (/^[a-f0-9]{6}$/.test(ziel || '')) {
+      b = sp.lade(ziel)
+      if (b.art !== 'mail' || ['abgesendet', 'sende', 'unklar'].includes(b.status)) throw new Error(`${b.id} ist keine offene E-Mail (${b.status}).`)
+    } else {
+      if (!/^[^\s@<>,;]+@[^\s@<>,;]+\.[a-z]{2,}$/i.test(ziel || '')) throw new Error('Genau eine gültige E-Mail-Adresse angeben.')
+      const da = sp.alle().find((x) => x.art === 'mail' && x.an.toLowerCase() === ziel.toLowerCase() && x.status !== 'abgelehnt')
+      if (da) throw new Error(`An ${ziel} gibt es schon ${da.id} (${da.status}).`)
+      b = { id: sp.neueId(), art: 'mail', an: ziel, erstellt: new Date().toISOString(), dateien: [sp.profil().dokumente?.lebenslauf].filter(Boolean) }
+    }
+    if (o.firma) b.firma = o.firma
+    if (o.betreff) b.betreff = o.betreff
+    if (o.textdatei || o.text) b.text = (o.textdatei ? fs.readFileSync(o.textdatei, 'utf8') : o.text).trim()
+    if (o.datei) b.dateien = o.datei.map((d) => path.resolve(d))
+    if (!b.firma || !b.betreff || !b.text) throw new Error('--firma, --betreff und --text (oder --textdatei) fehlen')
+    if (/[\r\n]/.test(b.betreff)) throw new Error('Der Betreff darf nur eine Zeile haben.')
+    if (/\[[^\]\n]{2,40}\]|\{\{|\bXXX?\b/.test(b.text)) throw new Error('Im Text steht noch ein Platzhalter.')
+    for (const d of b.dateien) if (!fs.existsSync(sp.dokument(d))) throw new Error(`Datei fehlt: ${d}`)
+    sage(b.id, await tg.sende(b))
+  },
+  // Gibt eine freigegebene E-Mail genau einmal zum Versand heraus.
+  async mailholen() {
+    const b = sp.lade(ziel)
+    if (b.art !== 'mail' || b.status !== 'freigegeben') throw new Error(`Nicht freigegeben (${b.status}).`)
+    if (sp.planHash(b) !== b.freigabe?.hash || Date.now() - new Date(b.freigabe.zeit) > 72 * 3600e3) throw new Error('Freigabe gilt nicht mehr. Bitte neu senden.')
+    b.status = 'sende'; sp.sichere(b)
+    sage(JSON.stringify({ to: [b.an], subject: b.betreff, body: b.text, attachments: b.dateien.map((d) => { const p = sp.dokument(d); return { filename: path.basename(p), content: `sha256:${crypto.createHash('sha256').update(fs.readFileSync(p)).digest('hex')}:${p}` } }) }, null, 2))
+  },
   // Wartet auf Antworten. „Ja“ und beantwortete Fragen erledigt das Programm selbst, nur Kommentare gehen zurück an Claude.
   async warten() {
     const ende = Date.now() + Number(o.minuten || 110) * 60e3
     const offen = () => sp.alle().filter((b) => ['wartet', 'fragen', 'uebergabe', 'freigegeben', 'beantwortet'].includes(b.status))
     for (const b of sp.alle()) { // Reste aus einem abgebrochenen Lauf
-      if (b.status === 'freigegeben' && b.art !== 'frei') await nachJa(b)
+      if (b.status === 'freigegeben' && !vonHand(b)) await nachJa(b)
       else if (b.status === 'beantwortet') { await vorbereiten(b); await tg.sende(b) }
       else if (b.status === 'sende' && Date.now() - new Date(b.geaendert) > 5 * 60e3) {
         Object.assign(b, { status: 'unklar', ergebnis: 'Abbruch während des Absendens' }); sp.sichere(b)
@@ -237,16 +270,16 @@ const befehle = {
       for (const e of await tg.hole(Math.max(1, Math.min(50, Math.round((ende - Date.now()) / 1000))))) {
         sage(JSON.stringify(e))
         const b = sp.lade(e.id)
-        if (e.ereignis === 'freigegeben' && b.art !== 'frei') sage(JSON.stringify({ ereignis: (await nachJa(b)).status, id: b.id, text: b.ergebnis }))
-        else if (e.ereignis === 'beantwortet' || e.ereignis === 'veraltet') { if (b.art !== 'frei') await vorbereiten(b); await tg.sende(b) }
+        if (e.ereignis === 'freigegeben' && !vonHand(b)) sage(JSON.stringify({ ereignis: (await nachJa(b)).status, id: b.id, text: b.ergebnis }))
+        else if (e.ereignis === 'beantwortet' || e.ereignis === 'veraltet') { if (!vonHand(b)) await vorbereiten(b); await tg.sende(b) }
         // Hier muss Claude weitermachen.
-        if (['kommentar', 'konto_fertig', 'fehler', 'unklar'].includes(sp.lade(e.id).status) || b.art === 'frei') stopp = true
+        if (['kommentar', 'konto_fertig', 'fehler', 'unklar'].includes(sp.lade(e.id).status) || vonHand(b)) stopp = true
       }
       if (stopp) return
     }
     sage(JSON.stringify({ ereignis: 'zeit_um', offen: offen().map((b) => b.id) }))
   },
-  async absenden() { const b = await absenden(sp.lade(ziel)); sage(b.status, b.ergebnis || '') },
+  async absenden() { if (vonHand(sp.lade(ziel))) throw new Error('Das ist kein Formular. E-Mails: mailholen.'); const b = await absenden(sp.lade(ziel)); sage(b.status, b.ergebnis || '') },
   // Für Captchas am eigenen Rechner: sichtbarer Browser, alles ausgefüllt, der letzte Klick gehört dir.
   async uebergeben() {
     const b = sp.lade(ziel)
@@ -271,9 +304,18 @@ const befehle = {
     await new Promise((r) => process.stdin.once('data', r))
     await br.merkeSitzung(s.ctx, ziel); await s.browser.close(); process.stdin.pause()
   },
-  async erledigt() { const b = sp.lade(ziel); Object.assign(b, { status: 'abgesendet', selbst: true, abgesendetAm: new Date().toISOString() }); sp.sichere(b); sage('Notiert.') },
+  async erledigt() {
+    const b = sp.lade(ziel)
+    if (b.art === 'mail') {
+      if (b.status !== 'sende') throw new Error(`E-Mail ist nicht im Versand (${b.status}).`)
+      Object.assign(b, { status: 'abgesendet', abgesendetAm: new Date().toISOString() }); sp.sichere(b)
+      await tg.text(`🎉 E-Mail an <b>${tg.esc(b.firma)}</b> gesendet (${tg.esc(b.an)}).`)
+      return sage('Notiert.')
+    }
+    Object.assign(b, { status: 'abgesendet', selbst: true, abgesendetAm: new Date().toISOString() }); sp.sichere(b); sage('Notiert.')
+  },
   async zeigen() { zeige(sp.lade(ziel)) },
-  async liste() { for (const b of sp.alle()) sage(`${b.id}  ${b.status.padEnd(12)} ${b.firma || b.titel || ''}${b.stelle ? ' – ' + b.stelle : ''}  ${b.url || ''}`) },
+  async liste() { for (const b of sp.alle()) sage(`${b.id}  ${b.status.padEnd(12)} ${b.firma || b.titel || ''}${b.stelle ? ' – ' + b.stelle : ''}  ${b.url || b.an || ''}`) },
 }
 
 if (!befehle[befehl]) { sage(`Befehle: ${Object.keys(befehle).join(', ')}\nSiehe README.md`); process.exit(befehl ? 1 : 0) }

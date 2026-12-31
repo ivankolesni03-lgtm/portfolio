@@ -63,6 +63,28 @@ describe('Abläufe', { concurrency: 8 }, () => {
     assert.equal((await w.lauf('vorbereiten', p.url + '/klassisch')).code, 1)
   })
 
+  test('E-Mail: nur nach Ja, nur einmal, nur unverändert', async (tc) => {
+    let ja = false
+    const w = await welt(tc, (m, x, knopf) => { if (ja && knopf(/Ja, senden/)) x.druecke(knopf(/Ja/)) })
+    const neu = (...a) => w.lauf('mail', 'jobs@firma.example', '--firma', 'Firma', '--betreff', 'Initiativ', ...a)
+    assert.equal((await neu('--text', 'Hallo [Name]')).code, 1)
+    assert.equal((await neu('--text', 'Hallo Team')).code, 0)
+    const id = w.stand().id
+    assert.equal((await w.lauf('mailholen', id)).code, 1, 'ohne Freigabe')
+    assert.equal((await neu('--text', 'Noch mal')).code, 1, 'doppelt')
+    ja = true
+    await w.lauf('mail', id, '--text', 'Hallo zusammen')
+    assert.match((await w.lauf('warten', '--minuten', '0.3')).aus, /"freigegeben"/)
+    const f = path.join(w.home, 'dokumente/lebenslauf.pdf'), alt = fs.readFileSync(f)
+    fs.writeFileSync(f, 'anders'); assert.equal((await w.lauf('mailholen', id)).code, 1, 'Anhang geändert')
+    fs.writeFileSync(f, alt)
+    const m = JSON.parse((await w.lauf('mailholen', id)).aus)
+    assert.deepEqual([m.to, m.subject, m.body, m.attachments[0].filename], [['jobs@firma.example'], 'Initiativ', 'Hallo zusammen', 'lebenslauf.pdf'])
+    assert.equal((await w.lauf('mailholen', id)).code, 1, 'zweites Mal')
+    assert.equal((await w.lauf('erledigt', id)).code, 0)
+    assert.equal(w.stand().status, 'abgesendet')
+  })
+
   test('Kommentar stoppt, alte Freigabe gilt nicht für neue Fassung', async (tc) => {
     let modus = 'kommentar', alt
     const w = await welt(tc, (m, x, knopf) => {

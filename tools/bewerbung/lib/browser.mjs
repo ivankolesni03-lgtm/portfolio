@@ -176,7 +176,7 @@ async function waehleCombobox(page, f, wert) {
 export async function fuelle(page, f, wert, umgebung) {
   const l = await finde(page, f.bw[0])
   if (!l) throw new Error('Feld nicht mehr da')
-  if (f.art === 'passwort') return l.fill(umgebung.passwort)
+  if (f.art === 'passwort') return l.fill(wert === '(passwort)' ? umgebung.passwort : wert)
   if (f.art === 'datei') {
     const pfade = [].concat(wert).map(dokument)
     for (const p of pfade) if (!fs.existsSync(p)) throw new Error(`Datei fehlt: ${p}`)

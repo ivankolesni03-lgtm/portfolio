@@ -82,6 +82,42 @@ const EINWILLIGUNG = /einwillig|einverstanden|consent|agree|zustimm|contact|kont
 const WAHRHEIT = /(richtig|vollst[äa]ndig|wahrheitsgem[äa][ßs]|true|accurate|correct|complete).*(angaben|information|provided)|(angaben|information).*(richtig|vollst[äa]ndig|wahrheitsgem|true|accurate|correct)|confirm the information/i
 
 const w = (pfad) => ({ p }) => pfad.split('.').reduce((o, k) => (o == null ? undefined : o[k]), p)
+
+// Portfolio: Link in Link-Felder, Link samt Passwort überall dort, wo Text erlaubt ist.
+const PORTFOLIO = /portfolio|arbeitsprobe|work ?samples?|showreel/
+const KEIN_PORTFOLIO = /(product|produkt|brand|marken|projekt|project|invest\p{L}*|kunden|client)[- ]?portfolio|portfolio[- ]?(manage|analy|compan|unternehmen|strateg)/iu
+const NACHRICHT = /^(((ihre|deine|eine|your) )?(nachricht|mitteilung|bemerkung(en)?|anmerkung(en)?|kommentar(e)?|message|comments?|notes?)( (an uns|to (us|the hiring (team|manager)))?)?|(weitere|zus[äa]tzliche|sonstige|additional|further|other) (informationen|angaben|infos?|information|details|links?|websites?|anmerkungen|bemerkungen|comments|notes)|(gibt es|m[öo]chte(n|st)).{0,40}(noch|sonst).{0,60}(mitteilen|sagen|wissen|erg[äa]nzen).*|(is there )?anything else.*|links?)\??$/
+export function portfolioText(p, sprache = 'de', mitSatz = false) {
+  const { portfolio: url, portfolioPasswort: pw } = p.links || {}
+  if (!url) return undefined
+  const t = pw ? `${url} (${sprache === 'de' ? 'Passwort' : 'Password'}: ${pw})` : url
+  return mitSatz ? `${sprache === 'de' ? 'Mein Portfolio' : 'My portfolio'}: ${t}` : t
+}
+function portfolioFeld(f, l, ctx) {
+  const p = ctx.profil, url = p.links?.portfolio
+  if (!url || !['text', 'langtext', 'auswahl'].includes(f.art)) return null
+  const meint = PORTFOLIO.test(l) && !KEIN_PORTFOLIO.test(l)
+  const passt = (t) => t && !(f.maxLaenge && t.length > f.maxLaenge)
+  const gut = (t) => ok(t, 'profil', { regel: 'portfolio' })
+  if (f.art === 'auswahl') {
+    if (!meint || !/^(haben sie|hast du|besitz\p{L}* |do you have|verf[üu]g\p{L}* )/u.test(l)) return null
+    const v = form(f, true, ctx)
+    return v === undefined ? null : gut(v)
+  }
+  const nurLink = f.typ === 'url'
+  if (meint && /passwor[dt]|zugangscode|access code/.test(l) && !nurLink && !/link|url|website|\b(inkl\p{L}*|incl\p{L}*|und|and|mit|with|ggf)\b|[&+]/u.test(l)) return p.links.portfolioPasswort ? gut(p.links.portfolioPasswort) : null
+  if (meint && (l.length <= 70 || /\b(link|url)\b/.test(l)) && !/\b(warum|why|wie|how|beschreib\p{L}*|describe|erz[äa]hl\p{L}*|tell)\b/u.test(l)) {
+    const lang = portfolioText(p, ctx.sprache)
+    return gut(!nurLink && (f.art === 'langtext' || /passwor[dt]/.test(`${l} ${f.hinweis || ''}`.toLowerCase())) && passt(lang) ? lang : url)
+  }
+  // Freiwilliges Nachrichtenfeld: Portfolio vorschlagen. Pflichttexte brauchen einen eigenen Entwurf.
+  if (!f.pflicht && !f.wert && NACHRICHT.test(l)) {
+    if (nurLink) return gut(url)
+    const t = portfolioText(p, ctx.sprache, true)
+    return passt(t) ? ok(t, 'profil', { regel: 'portfolio', grund: 'Vorschlag: Portfolio mit Passwort' }) : null
+  }
+  return null
+}
 const station = (liste, feld) => ({ p, f }) => p[liste]?.[f.nr || 0]?.[feld]
 const IN_ARBEIT = /berufserfahrung|arbeitserfahrung|work experience|employment|besch[äa]ftigung|experience/i
 const IN_BILDUNG = /ausbildung|bildung|education|studium|schule/i
@@ -219,7 +255,7 @@ export function loeseFeld(f, ctx) {
     return v === undefined ? offen(`Antwort „${eigene.wert}“ passt zu keiner Option`) : ok(v, eigene.quelle || 'entwurf')
   }
   if (/captcha|characters from the image|zeichen aus dem bild|sicherheitscode/i.test(`${l} ${f.name}`)) return { ...offen('Captcha: nur ein Mensch darf das lösen'), captcha: true }
-  if (f.art === 'passwort') return ok('(passwort)', 'zugang')
+  if (f.art === 'passwort') return PORTFOLIO.test(l) ? (p.links?.portfolioPasswort ? ok(p.links.portfolioPasswort, 'profil', { regel: 'portfolio' }) : offen('Profil: links.portfolioPasswort fehlt')) : ok('(passwort)', 'zugang')
 
   if (f.art === 'datei') {
     if (/autofill|parse|automatisch (aus)?f[üu]llen|import/i.test(l)) return leer('Auto-Ausfüllen nicht nötig')
@@ -241,6 +277,8 @@ export function loeseFeld(f, ctx) {
   const kurz = l.length <= 70
   const technisch = `${f.name}`
   const text = ['text', 'langtext', 'datum', 'auswahl'].includes(f.art)
+  const pf = portfolioFeld(f, l, ctx)
+  if (pf) return pf
   if (text) {
     const passt = (r) => (r.wo ? IN_ARBEIT.test(f.abschnitt) || IN_BILDUNG.test(f.abschnitt) : true)
     const r = FELDER.find((r) => r.ac && f.autocomplete && (r.ac instanceof RegExp ? r.ac.test(f.autocomplete) : r.ac === f.autocomplete) && !HEIKEL.test(l))

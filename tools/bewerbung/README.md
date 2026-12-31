@@ -19,7 +19,7 @@ node bewerben.mjs vorbereiten "<Link zur Stelle>" --firma "<Firma>" --stelle "<T
 
 `--land` ist das Land der Stelle und bestimmt Fragen zur Arbeitserlaubnis. Die Ausgabe zeigt je Feld `✓` ausgefüllt, `❗` offen, `·` freiwillig und leer; in eckigen Klammern steht der Schlüssel. Danach:
 
-1. Offene Freitexte entwerfen, nur mit Fakten aus dem Profil und der Anzeige: `setze <id> "<Schlüssel>" "<Text>"` oder mehrere mit `setze <id> --datei antworten.json`. Leer lassen: `--leer`. Eigenes Anschreiben: `vorbereiten <id> --anschreiben <pdf>`.
+1. Offene Freitexte entwerfen, nur mit Fakten aus dem Profil und der Anzeige: `setze <id> "<Schlüssel>" "<Text>"` oder mehrere mit `setze <id> --datei antworten.json`. Leer lassen: `--leer`. Eigenes Anschreiben: `vorbereiten <id> --anschreiben <pdf>`. Bei kreativen Stellen (Marketing, Design, Kommunikation, KI) gehört das Portfolio aus `links` samt Passwort in Anschreiben und Motivationstext. Link- und Nachrichtenfelder füllt das Werkzeug selbst damit.
 2. `vorbereiten <id> --senden` schickt die Fassung. Übrige Pflichtfragen stellt der Bot selbst.
 3. `warten` im Hintergrund starten (Standard 110 Minuten). „Ja“ und beantwortete Fragen erledigt das Programm selbst. Es endet mit einem JSON-Ereignis, wenn Claude gebraucht wird:
 
@@ -32,7 +32,15 @@ node bewerben.mjs vorbereiten "<Link zur Stelle>" --firma "<Firma>" --stelle "<T
 | `freigegeben` (bei `freigabe`) | Das Freigegebene selbst ausführen |
 | `zeit_um` | `warten` erneut starten |
 
-Für E-Mail-Bewerbungen und PDF-Bogen, die Claude mit anderen Werkzeugen erstellt: `freigabe --titel "E-Mail an …" --text "…" --datei bogen.pdf`, dann `warten`.
+### Initiativbewerbung per E-Mail
+
+Braucht den Gmail-Connector in Claude. Kontaktadresse immer auf der Website der Firma nachlesen, nie raten. Jede Mail einzeln und passend zur Firma schreiben, nur mit Fakten aus dem Profil, bei kreativen Stellen mit Portfolio samt Passwort.
+
+1. `mail <adresse> --firma "…" --betreff "…" --textdatei mail.txt` schickt die Fassung zur Freigabe. Der Lebenslauf hängt automatisch an, andere Anhänge mit `--datei`. Nach einem Kommentar: `mail <id> --textdatei …`
+2. `warten`, bis `freigegeben` kommt
+3. `mailholen <id>` gibt die Mail genau einmal heraus. Unverändert an `send_message` von Gmail übergeben, danach `erledigt <id>`. Bei einem Fehler zuerst im Gesendet-Ordner nachsehen, nie blind wiederholen.
+
+Für PDF-Bogen und anderes, das Claude mit anderen Werkzeugen erstellt: `freigabe --titel "E-Mail an …" --text "…" --datei bogen.pdf`, dann `warten`.
 
 Blöcke wie „Berufserfahrung hinzufügen“ (SAP, Workday) öffnet `--klick "2:Berufserfahrung hinzufügen"` (Schritt:Knopftext, je Eintrag einmal). Die Einträge kommen der Reihe nach aus dem Profil.
 

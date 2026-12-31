@@ -92,6 +92,7 @@ const zeigeWert = (f) => (f.art === 'haken' ? (f.wert ? 'Ja (Haken)' : 'Nein (ke
 const sauberesLabel = (f) => kurz(f.label.replace(/[*✱:]+\s*$/g, '').trim() || f.name || 'Feld ohne Namen', 220)
 
 export function uebersicht(b) {
+  if (b.art === 'mail') return ['✉️ <b>E-Mail prüfen</b>', `<b>${esc(b.firma)}</b>`, '', `An: <b>${esc(b.an)}</b>`, `Betreff: <b>${esc(b.betreff)}</b>`, '', ...b.text.split('\n').map(esc), '', `📎 ${b.dateien.map((d) => esc(path.basename(d))).join(', ') || 'kein Anhang'}`]
   if (b.art === 'frei') return [`📋 <b>${esc(b.titel)}</b>`, '', ...b.text.split('\n').map(esc), ...(b.dateien?.length ? ['', `📎 ${b.dateien.map((d) => esc(path.basename(d))).join(', ')}`] : [])]
   const z = [`${b.konto ? '🔑 <b>Konto anlegen?</b>' : '📋 <b>Bewerbung prüfen</b>'}`, `<b>${esc(b.firma || 'Firma unbekannt')}</b>${b.stelle ? ' – ' + esc(b.stelle) : ''}`, esc(b.url), `<i>${esc(b.system)}, ${b.schritte} Schritt${b.schritte === 1 ? '' : 'e'}</i>`]
   if (b.konto) z.push('', 'Dieses Portal verlangt zuerst ein Bewerberkonto. Die Bewerbung selbst zeige ich dir danach.')
@@ -119,7 +120,7 @@ const knopf = (b, hash, text, aktion) => ({ text, callback_data: `${b.id}:${hash
 export function tastatur(b, hash) {
   const zweite = [knopf(b, hash, '💬 Kommentar', 'kom'), knopf(b, hash, '⏰ Später', 'spa')]
   if (b.uebergabe) return { inline_keyboard: [[{ text: '🔗 Stelle öffnen', url: b.url }], [knopf(b, hash, '✅ Selbst abgesendet', 'fer'), knopf(b, hash, '❌ Nein', 'nei')], zweite] }
-  const ja = b.art === 'frei' ? '✅ Ja' : b.startNoetig ? '✅ Ja, weiter ausfüllen' : b.konto ? '✅ Ja, Konto anlegen' : '✅ Ja, absenden'
+  const ja = b.art === 'frei' ? '✅ Ja' : b.art === 'mail' ? '✅ Ja, senden' : b.startNoetig ? '✅ Ja, weiter ausfüllen' : b.konto ? '✅ Ja, Konto anlegen' : '✅ Ja, absenden'
   return { inline_keyboard: [[...(b.bereit === false ? [] : [knopf(b, hash, ja, 'ja')]), knopf(b, hash, '❌ Nein', 'nei')], zweite] }
 }
 
