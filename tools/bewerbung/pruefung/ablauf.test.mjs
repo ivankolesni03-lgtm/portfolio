@@ -2,6 +2,7 @@ import { test, before, after, describe } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import net from 'node:net'
+import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
 import { spawn } from 'node:child_process'
@@ -20,7 +21,7 @@ let p
 before(async () => { p = await portale() })
 after(() => p.zu())
 
-async function welt(tc, reagiere, alt) {
+async function welt(tc, reagiere, alt, extra = {}) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'bw-'))
   fs.mkdirSync(path.join(home, 'dokumente'))
   fs.writeFileSync(path.join(home, 'dokumente/lebenslauf.pdf'), '%PDF-1.4 test')
@@ -28,7 +29,7 @@ async function welt(tc, reagiere, alt) {
   const t = await telegram({ reagiere, alt })
   tc.after(() => { t.zu(); fs.rmSync(home, { recursive: true, force: true }) })
   const lauf = (...a) => new Promise((r) => {
-    const k = spawn(process.execPath, [CLI, ...a], { env: { ...process.env, BEWERBUNG_HOME: home, BEWERBUNG_BOT_TOKEN: 'x', BEWERBUNG_CHAT_ID: '4711', TELEGRAM_API: t.url, NO_PROXY: '127.0.0.1', no_proxy: '127.0.0.1' } })
+    const k = spawn(process.execPath, [CLI, ...a], { env: { ...process.env, BEWERBUNG_HOME: home, BEWERBUNG_BOT_TOKEN: 'x', BEWERBUNG_CHAT_ID: '4711', TELEGRAM_API: t.url, NO_PROXY: '127.0.0.1', no_proxy: '127.0.0.1', ...extra } })
     let aus = ''; k.stdout.on('data', (d) => (aus += d)); k.stderr.on('data', (d) => (aus += d)); k.on('close', (code) => r({ code, aus }))
   })
   const dir = path.join(home, 'bewerbungen')
@@ -115,11 +116,45 @@ describe('Abläufe', { concurrency: 8 }, () => {
     const b = await los('a@firma.example')
     assert.equal(b.status, 'abgesendet', b.ergebnis)
     assert.equal(mails.length, 1)
-    assert.match(mails[0], /multipart\/mixed[^]*multipart\/related[^]*src=[^]*cid:bild0@signatur[^]*Content-Id: <bild0@signatur>[^]*Content-Disposition: inline[^]*lebenslauf\.pdf/i)
+    assert.match(mails[0], /multipart\/mixed[^]*multipart\/related[^]*src=[^]*cid:bild0[^]*Content-Id: <bild0>[^]*Content-Disposition: inline[^]*lebenslauf\.pdf/i)
     assert.equal((await w.lauf('absenden', b.id)).code, 1)
     modus = 'auth'; assert.equal((await los('b@firma.example')).status, 'fehler')
     modus = 'abbruch'; assert.equal((await los('c@firma.example')).status, 'unklar')
     assert.equal(mails.length, 2)
+  })
+
+  test('Google-Skript: falscher Schlüssel sendet nichts, gleiche Mail nur einmal, Foto als inlineImage', () => {
+    const K = 'k'.repeat(40), mails = [], props = {}
+    const code = fs.readFileSync(new URL('../google-skript.gs', import.meta.url), 'utf8').replace('__SCHLUESSEL__', K)
+    const doPost = new Function('MailApp', 'PropertiesService', 'LockService', 'ContentService', 'Utilities', 'Session', code + ';return doPost')(
+      { sendEmail: (...a) => mails.push(a), getRemainingDailyQuota: () => 100 },
+      { getScriptProperties: () => ({ getProperty: (k) => props[k] || null, setProperty: (k, v) => { props[k] = v } }) },
+      { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
+      { MimeType: {}, createTextOutput: (t) => ({ setMimeType: () => JSON.parse(t) }) },
+      { base64Decode: (x) => x, newBlob: (d, typ, name) => ({ d, typ, name }), formatDate: () => 'heute' }, {})
+    const ruf = (o) => doPost({ postData: { contents: JSON.stringify(o) } })
+    const m = { schluessel: K, id: '1', an: 'a@b.de', betreff: 'B', text: 'T', html: '<img src="cid:bild0">', bilder: [{ cid: 'bild0', name: 'f.png', typ: 'image/png', daten: 'x' }], anhaenge: [{ name: 'cv.pdf', typ: 'application/pdf', daten: 'y' }] }
+    assert.equal(ruf({ ...m, schluessel: 'falsch' }).ok, false)
+    assert.equal(ruf({ ...m, an: 'a@b.de,c@d.de' }).ok, false)
+    assert.equal(mails.length, 0)
+    assert.equal(ruf(m).ok, true)
+    assert.equal(ruf(m).doppelt, true)
+    assert.equal(mails.length, 1)
+    assert.equal(mails[0][3].inlineImages.bild0.name, 'f.png')
+    assert.equal(mails[0][3].attachments.length, 1)
+  })
+
+  test('E-Mail über Google-Skript: Ja sendet, Ablehnung ist kein Versand', async (tc) => {
+    const da = []; let gut = true
+    const srv = http.createServer((q, r) => { let t = ''; q.on('data', (d) => (t += d)); q.on('end', () => { if (gut) da.push(JSON.parse(t)); r.end(JSON.stringify(gut ? { ok: true } : { ok: false, fehler: 'Tageslimit erreicht' })) }) })
+    await new Promise((r) => srv.listen(0, '127.0.0.1', r)); tc.after(() => srv.close())
+    const w = await welt(tc, (m, x, knopf) => { if (knopf(/Ja, senden/)) x.druecke(knopf(/Ja/)) }, undefined, { BEWERBUNG_MAIL_URL: `http://127.0.0.1:${srv.address().port}` })
+    fs.writeFileSync(path.join(w.home, 'mail-schluessel.json'), '{"schluessel":"s"}')
+    const los = async (an) => { const id = (await w.lauf('mail', an, '--firma', 'F', '--betreff', 'B', '--text', 'Hallo')).aus.slice(0, 6); await w.lauf('warten', '--minuten', '0.2'); return w.stand(id) }
+    const b = await los('a@firma.example')
+    assert.equal(b.status, 'abgesendet', b.ergebnis)
+    assert.deepEqual([da.length, da[0].id, da[0].schluessel, da[0].anhaenge[0].name], [1, b.id, 's', 'lebenslauf.pdf'])
+    gut = false; assert.equal((await los('b@firma.example')).status, 'fehler')
   })
 
   test('Kommentar stoppt, alte Freigabe gilt nicht für neue Fassung', async (tc) => {

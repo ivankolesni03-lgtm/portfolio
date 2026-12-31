@@ -36,6 +36,8 @@ node bewerben.mjs vorbereiten "<Link zur Stelle>" --firma "<Firma>" --stelle "<T
 
 **Versand (empfohlen):** einmal im eigenen Terminal `node bewerben.mjs gmail` starten und ein Gmail-App-Passwort eingeben (myaccount.google.com/apppasswords, nie in einen Chat). Eine Testmail kommt sofort. Danach sendet `warten` freigegebene Mails selbst, samt Signatur mit Foto. Ohne App-Passwort geht es über den Gmail-Connector (Schritt 3), dann aber nur ohne Bilder: Apple Mail zeigt sie sonst doppelt.
 
+**Versand aus der Cloud:** Dort ist SMTP gesperrt. `google-skript.gs` läuft im Google-Konto des Nutzers als Web-App; Schlüssel in `mail-schluessel.json` neben dem Profil, Adresse in `BEWERBUNG_MAIL_URL`. `node bewerben.mjs gmail` prüft beides und schickt eine Testmail.
+
 **Signatur:** `~/.bewerbung/signatur/signatur.html`, Bilder daneben als `<img src="foto.jpg">`, Textfassung in `signatur.txt`. Kontaktdaten, Portfolio und Passwort daraus im Text nicht wiederholen, nur darauf verweisen und mit Gruß und Vornamen enden.
 
 Kontaktadresse immer auf der Website der Firma nachlesen, nie raten. Jede Mail einzeln und passend zur Firma schreiben, nur mit Fakten aus dem Profil, bei kreativen Stellen mit Hinweis auf das Portfolio.

@@ -197,9 +197,10 @@ const befehle = {
   async gmail() {
     const p = sp.profil().person || {}
     if (!p.email) throw new Error('Im Profil fehlt person.email.')
-    await post.verbinde(p.email, await geheim(`App-Passwort für ${p.email} einfügen und Enter drücken (wird nicht angezeigt): `))
+    if (process.env.BEWERBUNG_MAIL_URL) await post.pingSkript()
+    else await post.verbinde(p.email, await geheim(`App-Passwort für ${p.email} einfügen und Enter drücken (wird nicht angezeigt): `))
     await post.sende({ an: p.email, betreff: '[TEST] Bewerbungs-Assistent', text: 'Der direkte Versand funktioniert. So sieht deine Signatur aus:' }, `${p.vorname || ''} ${p.nachname || ''}`.trim())
-    sage(`Verbunden. Eine Testmail ist unterwegs an ${p.email}. Das App-Passwort liegt nur auf diesem Rechner.`)
+    sage(`Verbunden. Eine Testmail ist unterwegs an ${p.email}. `)
   },
   async pruefen() {
     const p = sp.profil(), leer = []
