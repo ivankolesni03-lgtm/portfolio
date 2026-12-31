@@ -65,12 +65,16 @@ const signaturHash = () => { const s = signatur(); return s ? [s.html, s.text, .
 /** Fingerabdruck dessen, was der Nutzer freigibt. Ändert sich irgendetwas, gilt die Freigabe nicht mehr. */
 export function planHash(b) {
   const inhalt = {
-    art: b.art, url: b.url, firma: b.firma, stelle: b.stelle, knopf: b.absendeKnopf || '', start: !!b.startNoetig, text: b.text || '', ...(b.art === 'mail' ? { an: b.an, betreff: b.betreff, signatur: signaturHash() } : {}),
+    art: b.art, url: b.url, firma: b.firma, stelle: b.stelle, knopf: b.absendeKnopf || '', start: !!b.startNoetig, text: b.text || '', ...(b.art === 'mail' ? { an: b.an, betreff: b.betreff, signatur: signaturHash(), ...(b.antwort ? { antwort: b.antwort } : {}) } : {}),
     felder: (b.felder || []).map((f) => [f.key, f.art === 'passwort' ? '(passwort)' : f.wert ?? null, f.zustimmung ? f.label : '']),
     dateien: [...(b.felder || []).filter((f) => f.art === 'datei').flatMap((f) => f.wert || []), ...(b.dateien || [])].map(dokument).map((p) => [path.basename(p), dateiHash(p)]),
   }
   return crypto.createHash('sha256').update(JSON.stringify(inhalt)).digest('hex').slice(0, 10)
 }
+
+// Welche Nachrichten im Postfach schon bearbeitet sind.
+export const postfach = () => ({ geprueft: null, gesehen: {}, ...lies(pfad('postfach.json'), {}) })
+export function merkeNachricht(id, daten) { const p = postfach(); p.gesehen[id] = { ...daten, zeit: new Date().toISOString() }; schreib(pfad('postfach.json'), p) }
 
 // Zugangsdaten je Portal, nur lokal und nur für den eigenen Benutzer lesbar.
 const ZUGANG = () => pfad('zugaenge.json')

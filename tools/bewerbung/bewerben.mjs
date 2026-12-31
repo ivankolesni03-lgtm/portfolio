@@ -19,6 +19,7 @@ const { values: o, positionals: [befehl, ziel, ...rest] } = parseArgs({
   options: {
     firma: { type: 'string' }, stelle: { type: 'string' }, land: { type: 'string' }, quelle: { type: 'string' }, anschreiben: { type: 'string' },
     klick: { type: 'string', multiple: true }, datei: { type: 'string', multiple: true }, titel: { type: 'string' }, betreff: { type: 'string' }, textdatei: { type: 'string' }, text: { type: 'string' },
+    antwort: { type: 'string' }, original: { type: 'string' }, datum: { type: 'string' }, hinweis: { type: 'string' }, fertig: { type: 'boolean' },
     minuten: { type: 'string' }, sichtbar: { type: 'boolean' }, senden: { type: 'boolean' }, json: { type: 'boolean' }, leer: { type: 'boolean' },
   },
 })
@@ -266,19 +267,42 @@ const befehle = {
       if (b.art !== 'mail' || ['abgesendet', 'sende', 'unklar'].includes(b.status)) throw new Error(`${b.id} ist keine offene E-Mail (${b.status}).`)
     } else {
       if (!/^[^\s@<>,;]+@[^\s@<>,;]+\.[a-z]{2,}$/i.test(ziel || '')) throw new Error('Genau eine gültige E-Mail-Adresse angeben.')
-      const da = sp.alle().find((x) => x.art === 'mail' && x.an.toLowerCase() === ziel.toLowerCase() && x.status !== 'abgelehnt')
+      if (o.antwort) {
+        if (sp.postfach().gesehen[o.antwort]) throw new Error(`Die Nachricht ${o.antwort} ist schon bearbeitet.`)
+        if (/^(no-?reply|do-?not-?reply|mailer-daemon|postmaster)/i.test(ziel)) throw new Error('An diese Adresse kann man nicht antworten. Bitte „melde“ nutzen.')
+        if (!o.original) throw new Error('--original (Datei mit dem Text der erhaltenen Mail) fehlt.')
+      }
+      const da = !o.antwort && sp.alle().find((x) => x.art === 'mail' && x.an.toLowerCase() === ziel.toLowerCase() && x.status !== 'abgelehnt')
       if (da) throw new Error(`An ${ziel} gibt es schon ${da.id} (${da.status}).`)
-      b = { id: sp.neueId(), art: 'mail', an: ziel, erstellt: new Date().toISOString(), dateien: [sp.profil().dokumente?.lebenslauf].filter(Boolean) }
+      b = { id: sp.neueId(), art: 'mail', an: ziel, erstellt: new Date().toISOString(), dateien: o.antwort ? [] : [sp.profil().dokumente?.lebenslauf].filter(Boolean) }
+      if (o.antwort) b.antwort = { id: o.antwort, datum: o.datum || '', text: fs.readFileSync(o.original, 'utf8').trim().slice(0, 8000) }
     }
     if (o.firma) b.firma = o.firma
-    if (o.betreff) b.betreff = o.betreff
+    if (o.hinweis) b.hinweis = o.hinweis
+    if (o.betreff) b.betreff = b.antwort && !/^(re|aw):/i.test(o.betreff) ? `Re: ${o.betreff}` : o.betreff
     if (o.textdatei || o.text) b.text = (o.textdatei ? fs.readFileSync(o.textdatei, 'utf8') : o.text).trim()
     if (o.datei) b.dateien = o.datei.map((d) => path.resolve(d))
     if (!b.firma || !b.betreff || !b.text) throw new Error('--firma, --betreff und --text (oder --textdatei) fehlen')
     if (/[\r\n]/.test(b.betreff)) throw new Error('Der Betreff darf nur eine Zeile haben.')
     if (/\[[^\]\n]{2,40}\]|\{\{|\bXXX?\b/.test(b.text)) throw new Error('Im Text steht noch ein Platzhalter.')
     for (const d of b.dateien) if (!fs.existsSync(sp.dokument(d))) throw new Error(`Datei fehlt: ${d}`)
-    sage(b.id, await tg.sende(b))
+    const stand = await tg.sende(b)
+    if (b.antwort) sp.merkeNachricht(b.antwort.id, { art: 'antwort', bewerbung: b.id })
+    sage(b.id, stand)
+  },
+  // Was die tägliche Postfach-Prüfung wissen muss. Mit --fertig den Zeitpunkt merken.
+  async postfach() {
+    const p = sp.postfach()
+    if (o.fertig) { sp.schreib(sp.pfad('postfach.json'), { ...p, geprueft: new Date().toISOString() }); return sage('Postfach-Prüfung gemerkt.') }
+    sage(JSON.stringify({ geprueft: p.geprueft, gesehen: Object.keys(p.gesehen), bewerbungen: sp.alle().filter((b) => b.status !== 'abgelehnt').map((b) => ({ id: b.id, firma: b.firma, stelle: b.stelle, an: b.an, url: b.url, status: b.status, am: b.abgesendetAm })) }, null, 2))
+  },
+  // Nachricht ohne Antwortmöglichkeit nur melden (Eingangsbestätigung, Portal, noreply). Je Nachricht einmal.
+  async melde() {
+    if (!ziel || !o.firma || !(o.text || o.textdatei)) throw new Error('Aufruf: melde <nachricht-id> --firma … --text …')
+    if (sp.postfach().gesehen[ziel]) throw new Error(`Die Nachricht ${ziel} ist schon bearbeitet.`)
+    await tg.text(['📬 <b>Post von einer Firma</b>', `<b>${tg.esc(o.firma)}</b>`, '', ...(o.textdatei ? fs.readFileSync(o.textdatei, 'utf8') : o.text).trim().slice(0, 3000).split('\n').map(tg.esc)])
+    sp.merkeNachricht(ziel, { art: 'meldung' })
+    sage('gemeldet')
   },
   // Gibt eine freigegebene E-Mail genau einmal zum Versand heraus.
   async mailholen() {

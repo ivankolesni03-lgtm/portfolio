@@ -9,6 +9,9 @@ import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { portale, telegram } from './testfeld.mjs'
 
+// Echte Zugänge aus der Umgebung dürfen nie in die Prüfungen gelangen.
+for (const k of Object.keys(process.env)) if (/^(BEWERBUNG|TELEGRAM)_/.test(k)) delete process.env[k]
+
 const CLI = fileURLToPath(new URL('../bewerben.mjs', import.meta.url))
 const PROFIL = {
   person: { anrede: 'Herr', vorname: 'Max', nachname: 'Mustermann', email: 'max@example.com', telefon: '+49 151 23456789', geburtsdatum: '2001-02-03', staatsangehoerigkeit: 'DE' },
@@ -155,6 +158,29 @@ describe('Abläufe', { concurrency: 8 }, () => {
     assert.equal(b.status, 'abgesendet', b.ergebnis)
     assert.deepEqual([da.length, da[0].id, da[0].schluessel, da[0].anhaenge[0].name], [1, b.id, 's', 'lebenslauf.pdf'])
     gut = false; assert.equal((await los('b@firma.example')).status, 'fehler')
+  })
+
+  test('Antwort an eine Firma: Entwurf mit Original, Zitat, ohne Lebenslauf, je Nachricht einmal', async (tc) => {
+    const da = [], texte = []
+    const srv = http.createServer((q, r) => { let t = ''; q.on('data', (d) => (t += d)); q.on('end', () => { da.push(JSON.parse(t)); r.end('{"ok":true}') }) })
+    await new Promise((r) => srv.listen(0, '127.0.0.1', r)); tc.after(() => srv.close())
+    const w = await welt(tc, (m, x, knopf) => { texte.push(m.text || ''); if (knopf(/Ja, senden/)) x.druecke(knopf(/Ja/)) }, undefined, { BEWERBUNG_MAIL_URL: `http://127.0.0.1:${srv.address().port}` })
+    fs.writeFileSync(path.join(w.home, 'mail-schluessel.json'), '{"schluessel":"s"}')
+    const orig = path.join(w.home, 'o.txt'); fs.writeFileSync(orig, 'Passt Ihnen <Montag>?')
+    const ruf = (an, id) => w.lauf('mail', an, '--antwort', id, '--original', orig, '--datum', '02.01.2027', '--firma', 'F', '--betreff', 'Ihre Bewerbung', '--text', 'Gern, Montag passt.', '--hinweis', 'Einladung, Termin prüfen')
+    const erg = await ruf('a@firma.example', 'm1'); const id = erg.aus.slice(0, 6)
+    assert.equal(erg.code, 0, erg.aus)
+    assert.equal((await ruf('a@firma.example', 'm1')).code, 1)
+    assert.equal((await ruf('noreply@firma.example', 'm2')).code, 1)
+    await w.lauf('warten', '--minuten', '0.2')
+    assert.equal(w.stand(id).status, 'abgesendet')
+    assert.equal(da.length, 1)
+    assert.deepEqual([da[0].an, da[0].betreff, da[0].anhaenge.length], ['a@firma.example', 'Re: Ihre Bewerbung', 0])
+    assert.match(da[0].text, /Am 02\.01\.2027 schrieb a@firma\.example:\n> Passt Ihnen <Montag>\?/)
+    assert.match(texte.join('|'), /Termin prüfen[^]*Passt Ihnen &lt;Montag&gt;\?[^]*Mein Entwurf[^]*Gern, Montag/)
+    assert.equal((await w.lauf('melde', 'm3', '--firma', 'F', '--text', 'Eingang bestätigt')).code, 0)
+    assert.equal((await w.lauf('melde', 'm3', '--firma', 'F', '--text', 'x')).code, 1)
+    assert.deepEqual(JSON.parse((await w.lauf('postfach')).aus).gesehen, ['m1', 'm3'])
   })
 
   test('Kommentar stoppt, alte Freigabe gilt nicht für neue Fassung', async (tc) => {

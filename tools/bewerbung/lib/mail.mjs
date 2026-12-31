@@ -18,7 +18,7 @@ async function verbindung({ user, pass }) {
   return nodemailer.createTransport(test ? { host: '127.0.0.1', port: Number(test), secure: false, ignoreTLS: true, auth: { user, pass }, ...zeiten } : { host: 'smtp.gmail.com', port: 465, secure: true, auth: { user, pass }, ...zeiten })
 }
 
-export function nachricht({ an, betreff, text, dateien = [] }, zugang, name) {
+export function nachricht({ an, betreff, text, dateien = [], antwort }, zugang, name) {
   const s = sp.signatur()
   let html = s?.html || ''
   const bilder = (s?.bilder || []).map((b, i) => {
@@ -26,10 +26,13 @@ export function nachricht({ an, betreff, text, dateien = [] }, zugang, name) {
     html = html.replaceAll(`src="${b.name}"`, `src="cid:${cid}"`)
     return { filename: b.name, path: b.pfad, cid, contentDisposition: 'inline' }
   })
+  const kopf = antwort && `${antwort.datum ? `Am ${antwort.datum} schrieb` : 'Es schrieb'} ${an}:`
+  const zitat = antwort ? `\n\n${kopf}\n${antwort.text.split(/\r?\n/).map((z) => `> ${z}`).join('\n')}` : ''
+  const zitatHtml = antwort ? `<br><div>${esc(kopf)}</div><blockquote style="margin:0 0 0 8px;padding-left:8px;border-left:1px solid #999999">${esc(antwort.text).replace(/\r?\n/g, '<br>')}</blockquote>` : ''
   return {
     from: { name: name || '', address: zugang.user }, to: an, subject: betreff,
-    text: s?.text ? `${text}\n\n${s.text}` : text,
-    ...(s ? { html: `<div>${esc(text).replace(/\r?\n/g, '<br>')}</div><br>${html}` } : {}),
+    text: (s?.text ? `${text}\n\n${s.text}` : text) + zitat,
+    ...(s ? { html: `<div>${esc(text).replace(/\r?\n/g, '<br>')}</div><br>${html}${zitatHtml}` } : {}),
     attachments: [...bilder, ...dateien.map((d) => ({ filename: path.basename(d), path: sp.dokument(d) }))],
   }
 }
