@@ -34,7 +34,7 @@ node bewerben.mjs vorbereiten "<Link zur Stelle>" --firma "<Firma>" --stelle "<T
 
 ### Initiativbewerbung per E-Mail
 
-Braucht den Gmail-Connector in Claude. Kontaktadresse immer auf der Website der Firma nachlesen, nie raten. Jede Mail einzeln und passend zur Firma schreiben, nur mit Fakten aus dem Profil, bei kreativen Stellen mit Hinweis auf das Portfolio. Die Gmail-Signatur kommt immer dazu (`includeSignature`). Stehen Kontaktdaten, Portfolio-Link und Passwort schon darin, im Text nur darauf verweisen („Link und Passwort stehen unten“) und mit Gruß und Vornamen enden. Links im Text schreibt der Connector auf Google-Umleitungen um, die in der Signatur nicht.
+Braucht den Gmail-Connector in Claude. Kontaktadresse immer auf der Website der Firma nachlesen, nie raten. Jede Mail einzeln und passend zur Firma schreiben, nur mit Fakten aus dem Profil, bei kreativen Stellen mit Hinweis auf das Portfolio. Die Signatur kommt immer dazu: aus `~/.bewerbung/signatur/signatur.html` mit Bildern im selben Ordner (`<img src="foto.jpg">`), die fest eingebettet werden. Fehlt sie, gilt die Gmail-Signatur (`includeSignature`), deren Bilder der Connector aber entfernt. Stehen Kontaktdaten, Portfolio-Link und Passwort schon darin, im Text nur darauf verweisen („Link und Passwort stehen unten“) und mit Gruß und Vornamen enden. Links im Text schreibt der Connector auf Google-Umleitungen um, die in der Signatur nicht.
 
 1. `mail <adresse> --firma "…" --betreff "…" --textdatei mail.txt` schickt die Fassung zur Freigabe. Der Lebenslauf hängt automatisch an, andere Anhänge mit `--datei`. Nach einem Kommentar: `mail <id> --textdatei …`
 2. `warten`, bis `freigegeben` kommt

@@ -51,10 +51,19 @@ export function alle() {
 export const dokument = (p) => (p ? path.resolve(HOME, p.replace(/^~(?=\/|\\)/, os.homedir())) : null)
 const dateiHash = (p) => crypto.createHash('sha256').update(fs.readFileSync(p)).digest('hex')
 
+/** Eigene Mail-Signatur: signatur/signatur.html, Bilder daneben als <img src="foto.jpg">. Ohne Datei: null. */
+export function signatur() {
+  let html
+  try { html = fs.readFileSync(pfad('signatur', 'signatur.html'), 'utf8') } catch (e) { if (e.code === 'ENOENT') return null; throw e }
+  const bilder = [...new Set([...html.matchAll(/<img[^>]*\ssrc="([^":/\\]+)"/g)].map((m) => m[1]))]
+  return { html, bilder: bilder.map((name) => ({ name, pfad: pfad('signatur', name) })) }
+}
+const signaturHash = () => { const s = signatur(); return s ? [s.html, ...s.bilder.map((b) => dateiHash(b.pfad))] : null }
+
 /** Fingerabdruck dessen, was der Nutzer freigibt. Ändert sich irgendetwas, gilt die Freigabe nicht mehr. */
 export function planHash(b) {
   const inhalt = {
-    art: b.art, url: b.url, firma: b.firma, stelle: b.stelle, knopf: b.absendeKnopf || '', start: !!b.startNoetig, text: b.text || '', ...(b.art === 'mail' ? { an: b.an, betreff: b.betreff } : {}),
+    art: b.art, url: b.url, firma: b.firma, stelle: b.stelle, knopf: b.absendeKnopf || '', start: !!b.startNoetig, text: b.text || '', ...(b.art === 'mail' ? { an: b.an, betreff: b.betreff, signatur: signaturHash() } : {}),
     felder: (b.felder || []).map((f) => [f.key, f.art === 'passwort' ? '(passwort)' : f.wert ?? null, f.zustimmung ? f.label : '']),
     dateien: [...(b.felder || []).filter((f) => f.art === 'datei').flatMap((f) => f.wert || []), ...(b.dateien || [])].map(dokument).map((p) => [path.basename(p), dateiHash(p)]),
   }

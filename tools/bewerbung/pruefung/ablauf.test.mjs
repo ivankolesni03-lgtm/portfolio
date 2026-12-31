@@ -72,6 +72,7 @@ describe('Abläufe', { concurrency: 8 }, () => {
     const id = w.stand().id
     assert.equal((await w.lauf('mailholen', id)).code, 1, 'ohne Freigabe')
     assert.equal((await neu('--text', 'Noch mal')).code, 1, 'doppelt')
+    fs.mkdirSync(path.join(w.home, 'signatur')); fs.writeFileSync(path.join(w.home, 'signatur/foto.png'), 'bild'); fs.writeFileSync(path.join(w.home, 'signatur/signatur.html'), '<img src="foto.png"><img alt=x src="foto.png">')
     ja = true
     await w.lauf('mail', id, '--text', 'Hallo zusammen')
     assert.match((await w.lauf('warten', '--minuten', '0.3')).aus, /"freigegeben"/)
@@ -80,7 +81,9 @@ describe('Abläufe', { concurrency: 8 }, () => {
     fs.writeFileSync(f, alt)
     const m = JSON.parse((await w.lauf('mailholen', id)).aus)
     assert.deepEqual([m.to, m.subject, m.body, m.attachments[0].filename], [['jobs@firma.example'], 'Initiativ', 'Hallo zusammen', 'lebenslauf.pdf'])
-    assert.equal(m.includeSignature, true)
+    assert.equal(m.includeSignature, undefined)
+    assert.match(m.htmlBody, /Hallo zusammen[^]*src="cid:att1"/)
+    assert.deepEqual([m.attachments[1].filename, m.attachments[1].inline, m.attachments.length], ['foto.png', true, 2])
     assert.equal((await w.lauf('mailholen', id)).code, 1, 'zweites Mal')
     assert.equal((await w.lauf('erledigt', id)).code, 0)
     assert.equal(w.stand().status, 'abgesendet')
