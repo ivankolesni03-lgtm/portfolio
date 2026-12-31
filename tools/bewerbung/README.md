@@ -34,11 +34,15 @@ node bewerben.mjs vorbereiten "<Link zur Stelle>" --firma "<Firma>" --stelle "<T
 
 ### Initiativbewerbung per E-Mail
 
-Braucht den Gmail-Connector in Claude. Kontaktadresse immer auf der Website der Firma nachlesen, nie raten. Jede Mail einzeln und passend zur Firma schreiben, nur mit Fakten aus dem Profil, bei kreativen Stellen mit Hinweis auf das Portfolio. Die Signatur kommt immer dazu: aus `~/.bewerbung/signatur/signatur.html`, nur Text ohne Bilder. Eingebettete Bilder (`<img src="foto.jpg">`) kann das Werkzeug zwar, aber Apple Mail zeigt sie unter der Mail noch einmal groß als Anhang. Fehlt sie, gilt die Gmail-Signatur (`includeSignature`), deren Bilder der Connector aber entfernt. Stehen Kontaktdaten, Portfolio-Link und Passwort schon darin, im Text nur darauf verweisen („Link und Passwort stehen unten“) und mit Gruß und Vornamen enden. Keine `<a>`-Links verwenden, auch nicht in der Signatur: Der Connector schreibt sie auf Google-Umleitungen um und macht `tel:` unbrauchbar. Adressen als reinen Text schreiben.
+**Versand (empfohlen):** einmal im eigenen Terminal `node bewerben.mjs gmail` starten und ein Gmail-App-Passwort eingeben (myaccount.google.com/apppasswords, nie in einen Chat). Eine Testmail kommt sofort. Danach sendet `warten` freigegebene Mails selbst, samt Signatur mit Foto. Ohne App-Passwort geht es über den Gmail-Connector (Schritt 3), dann aber nur ohne Bilder: Apple Mail zeigt sie sonst doppelt.
+
+**Signatur:** `~/.bewerbung/signatur/signatur.html`, Bilder daneben als `<img src="foto.jpg">`, Textfassung in `signatur.txt`. Kontaktdaten, Portfolio und Passwort daraus im Text nicht wiederholen, nur darauf verweisen und mit Gruß und Vornamen enden.
+
+Kontaktadresse immer auf der Website der Firma nachlesen, nie raten. Jede Mail einzeln und passend zur Firma schreiben, nur mit Fakten aus dem Profil, bei kreativen Stellen mit Hinweis auf das Portfolio.
 
 1. `mail <adresse> --firma "…" --betreff "…" --textdatei mail.txt` schickt die Fassung zur Freigabe. Der Lebenslauf hängt automatisch an, andere Anhänge mit `--datei`. Nach einem Kommentar: `mail <id> --textdatei …`
-2. `warten`, bis `freigegeben` kommt
-3. `mailholen <id>` gibt die Mail genau einmal heraus. Unverändert an `send_message` von Gmail übergeben, danach `erledigt <id>`. Bei einem Fehler zuerst im Gesendet-Ordner nachsehen, nie blind wiederholen.
+2. `warten`: sendet nach dem Ja selbst oder meldet ohne App-Passwort `freigegeben`
+3. Nur ohne App-Passwort: `mailholen <id>` gibt die Mail genau einmal heraus. Unverändert an `send_message` von Gmail übergeben, danach `erledigt <id>`. Bei einem Fehler zuerst im Gesendet-Ordner nachsehen, nie blind wiederholen.
 
 Für PDF-Bogen und anderes, das Claude mit anderen Werkzeugen erstellt: `freigabe --titel "E-Mail an …" --text "…" --datei bogen.pdf`, dann `warten`.
 

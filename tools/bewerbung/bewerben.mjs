@@ -9,6 +9,7 @@ import readline from 'node:readline'
 import { Writable } from 'node:stream'
 import * as sp from './lib/speicher.mjs'
 import * as tg from './lib/telegram.mjs'
+import * as post from './lib/mail.mjs'
 import * as br from './lib/browser.mjs'
 import { loeseFeld, norm } from './lib/zuordnung.mjs'
 
@@ -22,10 +23,17 @@ const { values: o, positionals: [befehl, ziel, ...rest] } = parseArgs({
   },
 })
 // Führt Claude nach dem Ja mit eigenen Werkzeugen aus (z. B. Gmail), nicht der Browser.
-const vonHand = (b) => ['frei', 'mail'].includes(b.art)
+const vonHand = (b) => b.art === 'frei' || (b.art === 'mail' && !post.bereit())
 const sage = (...x) => console.log(...x)
 const zeile = (f) => `${{ ok: '✓', offen: '❗', leer: '·' }[f.status] || ' '}${f.pflicht ? '*' : ' '} [${f.key}] ${f.status === 'ok' ? '= ' + JSON.stringify(f.wert) : f.grund || ''}${f.status !== 'ok' && f.optionen ? `  Optionen: ${f.optionen.slice(0, 12).join(' | ')}${f.optionen.length > 12 ? ` … (${f.optionen.length})` : ''}` : ''}`
 
+async function geheim(frage) {
+  process.stdout.write(frage)
+  const rl = readline.createInterface({ input: process.stdin, output: new Writable({ write: (_, __, fertig) => fertig() }), terminal: !!process.stdin.isTTY })
+  const t = await new Promise((r) => { rl.once('line', r); rl.once('close', () => r('')) })
+  rl.close(); sage('')
+  return t.trim()
+}
 const umfeld = (b) => ({ profil: sp.profil(), bibliothek: sp.bibliothek(), eigene: b.eigene || {}, dokumente: b.dokumente || {}, firma: b.firma, land: b.land, quelle: b.quelle, sprache: b.sprache || 'de' })
 
 async function vorbereiten(b) {
@@ -64,7 +72,30 @@ async function vorbereiten(b) {
 }
 
 /** „Ja“ gedrückt: entweder weiter ausfüllen (mehrstufig) oder absenden. */
+function pruefeMailFreigabe(b) {
+  if (b.art !== 'mail' || b.status !== 'freigegeben') throw new Error(`Nicht freigegeben (${b.status}).`)
+  if (sp.planHash(b) !== b.freigabe?.hash || Date.now() - new Date(b.freigabe.zeit) > 72 * 3600e3) throw new Error('Freigabe gilt nicht mehr. Bitte neu senden.')
+}
+async function sendeMail(b) {
+  pruefeMailFreigabe(b)
+  b.status = 'sende'; sp.sichere(b)
+  const p = sp.profil().person || {}
+  try {
+    await post.sende(b, `${p.vorname || ''} ${p.nachname || ''}`.trim())
+    Object.assign(b, { status: 'abgesendet', abgesendetAm: new Date().toISOString(), ergebnis: 'Von Gmail angenommen' })
+  } catch (e) { Object.assign(b, { status: post.sicherNichtGesendet(e) ? 'fehler' : 'unklar', ergebnis: e.message }) }
+  sp.sichere(b)
+  await tg.text({ abgesendet: `🎉 E-Mail an <b>${tg.esc(b.firma)}</b> gesendet (${tg.esc(b.an)}).`, fehler: `⚠️ E-Mail an <b>${tg.esc(b.firma)}</b> ging nicht raus: ${tg.esc(b.ergebnis)}`, unklar: `⚠️ Unklar, ob die E-Mail an <b>${tg.esc(b.firma)}</b> rausging. Bitte schau in Gmail unter „Gesendet“, ich sende nicht noch einmal.` }[b.status])
+  return b
+}
+
 async function nachJa(b) {
+  if (b.art === 'mail') {
+    try { return await sendeMail(b) } catch (e) { // Inhalt geändert oder Freigabe zu alt: neu fragen
+      if (b.status !== 'freigegeben') throw e
+      await tg.sende(b); return b
+    }
+  }
   if (!b.startNoetig) return absenden(b)
   if (b.freigabe?.hash !== sp.planHash(b)) throw new Error('Der Inhalt hat sich seit der Freigabe geändert.')
   b.startErlaubt = true
@@ -157,13 +188,18 @@ const befehle = {
   },
   // Fragt den Token im Terminal ab, ohne ihn anzuzeigen. Gehört ins eigene Terminal, nicht in einen Chat.
   async telegram() {
-    process.stdout.write('Bot-Token von @BotFather einfügen und Enter drücken (wird nicht angezeigt): ')
-    const rl = readline.createInterface({ input: process.stdin, output: new Writable({ write: (_, __, fertig) => fertig() }), terminal: !!process.stdin.isTTY })
-    const t = await new Promise((r) => { rl.once('line', r); rl.once('close', () => r('')) })
-    rl.close(); sage('')
-    await tg.verbinde(t.trim(), (name, code) => sage(`Bot gefunden: @${name}\nÖffne https://t.me/${name}, tippe auf Start und schick ihm diesen Code: ${code}`))
+    const t = await geheim('Bot-Token von @BotFather einfügen und Enter drücken (wird nicht angezeigt): ')
+    await tg.verbinde(t, (name, code) => sage(`Bot gefunden: @${name}\nÖffne https://t.me/${name}, tippe auf Start und schick ihm diesen Code: ${code}`))
     await tg.text('👋 Der Bewerbungs-Assistent ist verbunden. Hier kommen Bewerbungen zur Freigabe an.')
     sage('Verbunden. Der Token liegt nur auf diesem Rechner.')
+  },
+  // Direkter Versand über Gmail. App-Passwort: myaccount.google.com/apppasswords (braucht Bestätigung in zwei Schritten).
+  async gmail() {
+    const p = sp.profil().person || {}
+    if (!p.email) throw new Error('Im Profil fehlt person.email.')
+    await post.verbinde(p.email, await geheim(`App-Passwort für ${p.email} einfügen und Enter drücken (wird nicht angezeigt): `))
+    await post.sende({ an: p.email, betreff: '[TEST] Bewerbungs-Assistent', text: 'Der direkte Versand funktioniert. So sieht deine Signatur aus:' }, `${p.vorname || ''} ${p.nachname || ''}`.trim())
+    sage(`Verbunden. Eine Testmail ist unterwegs an ${p.email}. Das App-Passwort liegt nur auf diesem Rechner.`)
   },
   async pruefen() {
     const p = sp.profil(), leer = []
@@ -246,18 +282,15 @@ const befehle = {
   // Gibt eine freigegebene E-Mail genau einmal zum Versand heraus.
   async mailholen() {
     const b = sp.lade(ziel)
-    if (b.art !== 'mail' || b.status !== 'freigegeben') throw new Error(`Nicht freigegeben (${b.status}).`)
-    if (sp.planHash(b) !== b.freigabe?.hash || Date.now() - new Date(b.freigabe.zeit) > 72 * 3600e3) throw new Error('Freigabe gilt nicht mehr. Bitte neu senden.')
+    pruefeMailFreigabe(b)
+    if (post.bereit()) throw new Error('Gmail ist direkt verbunden: „warten“ oder „absenden“ sendet selbst.')
+    if (sp.signatur()?.bilder.length) throw new Error('Die Signatur enthält Bilder. Die gehen nur über den direkten Versand: zuerst „node bewerben.mjs gmail“.')
     b.status = 'sende'; sp.sichere(b)
     const anhang = (p) => ({ filename: path.basename(p), mimeType: { '.pdf': 'application/pdf', '.png': 'image/png', '.jpg': 'image/jpeg' }[path.extname(p).toLowerCase()] || 'application/octet-stream', content: `sha256:${crypto.createHash('sha256').update(fs.readFileSync(p)).digest('hex')}:${p}` })
     const mail = { to: [b.an], subject: b.betreff, body: b.text, attachments: b.dateien.map((d) => anhang(sp.dokument(d))) }
     const s = sp.signatur()
-    if (s) {
-      // Der Gmail-Connector entfernt die Bilder der Gmail-Signatur, deshalb eigene Fassung mit eingebetteten Bildern.
-      let html = s.html
-      for (const x of s.bilder) { html = html.replaceAll(`src="${x.name}"`, `src="cid:att${mail.attachments.length}"`); mail.attachments.push({ ...anhang(x.pfad), inline: true }) }
-      mail.htmlBody = `<div>${tg.esc(b.text).replace(/\r?\n/g, '<br>')}</div><br>${html}`
-    } else mail.includeSignature = true
+    if (s) mail.htmlBody = `<div>${tg.esc(b.text).replace(/\r?\n/g, '<br>')}</div><br>${s.html}`
+    else mail.includeSignature = true
     sage(JSON.stringify(mail, null, 2))
   },
   // Wartet auf Antworten. „Ja“ und beantwortete Fragen erledigt das Programm selbst, nur Kommentare gehen zurück an Claude.
@@ -280,7 +313,7 @@ const befehle = {
         sage(JSON.stringify(e))
         const b = sp.lade(e.id)
         if (e.ereignis === 'freigegeben' && !vonHand(b)) sage(JSON.stringify({ ereignis: (await nachJa(b)).status, id: b.id, text: b.ergebnis }))
-        else if (e.ereignis === 'beantwortet' || e.ereignis === 'veraltet') { if (!vonHand(b)) await vorbereiten(b); await tg.sende(b) }
+        else if (e.ereignis === 'beantwortet' || e.ereignis === 'veraltet') { if (!['frei', 'mail'].includes(b.art)) await vorbereiten(b); await tg.sende(b) }
         // Hier muss Claude weitermachen.
         if (['kommentar', 'konto_fertig', 'fehler', 'unklar'].includes(sp.lade(e.id).status) || vonHand(b)) stopp = true
       }
@@ -288,7 +321,7 @@ const befehle = {
     }
     sage(JSON.stringify({ ereignis: 'zeit_um', offen: offen().map((b) => b.id) }))
   },
-  async absenden() { if (vonHand(sp.lade(ziel))) throw new Error('Das ist kein Formular. E-Mails: mailholen.'); const b = await absenden(sp.lade(ziel)); sage(b.status, b.ergebnis || '') },
+  async absenden() { const x = sp.lade(ziel); if (vonHand(x)) throw new Error('Das ist kein Formular. E-Mails: mailholen.'); const b = x.art === 'mail' ? await sendeMail(x) : await absenden(x); sage(b.status, b.ergebnis || '') },
   // Für Captchas am eigenen Rechner: sichtbarer Browser, alles ausgefüllt, der letzte Klick gehört dir.
   async uebergeben() {
     const b = sp.lade(ziel)

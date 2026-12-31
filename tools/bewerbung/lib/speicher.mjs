@@ -56,9 +56,11 @@ export function signatur() {
   let html
   try { html = fs.readFileSync(pfad('signatur', 'signatur.html'), 'utf8') } catch (e) { if (e.code === 'ENOENT') return null; throw e }
   const bilder = [...new Set([...html.matchAll(/<img[^>]*\ssrc="([^":/\\]+)"/g)].map((m) => m[1]))]
-  return { html, bilder: bilder.map((name) => ({ name, pfad: pfad('signatur', name) })) }
+  let text = null
+  try { text = fs.readFileSync(pfad('signatur', 'signatur.txt'), 'utf8').trim() } catch {}
+  return { html, text, bilder: bilder.map((name) => ({ name, pfad: pfad('signatur', name) })) }
 }
-const signaturHash = () => { const s = signatur(); return s ? [s.html, ...s.bilder.map((b) => dateiHash(b.pfad))] : null }
+const signaturHash = () => { const s = signatur(); return s ? [s.html, s.text, ...s.bilder.map((b) => dateiHash(b.pfad))] : null }
 
 /** Fingerabdruck dessen, was der Nutzer freigibt. Ändert sich irgendetwas, gilt die Freigabe nicht mehr. */
 export function planHash(b) {

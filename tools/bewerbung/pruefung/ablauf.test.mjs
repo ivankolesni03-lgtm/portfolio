@@ -1,6 +1,7 @@
 import { test, before, after, describe } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
+import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { spawn } from 'node:child_process'
@@ -72,7 +73,7 @@ describe('Abläufe', { concurrency: 8 }, () => {
     const id = w.stand().id
     assert.equal((await w.lauf('mailholen', id)).code, 1, 'ohne Freigabe')
     assert.equal((await neu('--text', 'Noch mal')).code, 1, 'doppelt')
-    fs.mkdirSync(path.join(w.home, 'signatur')); fs.writeFileSync(path.join(w.home, 'signatur/foto.png'), 'bild'); fs.writeFileSync(path.join(w.home, 'signatur/signatur.html'), '<img src="foto.png"><img alt=x src="foto.png">')
+    fs.mkdirSync(path.join(w.home, 'signatur')); fs.writeFileSync(path.join(w.home, 'signatur/signatur.html'), '<b>Sig</b>')
     ja = true
     await w.lauf('mail', id, '--text', 'Hallo zusammen')
     assert.match((await w.lauf('warten', '--minuten', '0.3')).aus, /"freigegeben"/)
@@ -82,11 +83,43 @@ describe('Abläufe', { concurrency: 8 }, () => {
     const m = JSON.parse((await w.lauf('mailholen', id)).aus)
     assert.deepEqual([m.to, m.subject, m.body, m.attachments[0].filename], [['jobs@firma.example'], 'Initiativ', 'Hallo zusammen', 'lebenslauf.pdf'])
     assert.equal(m.includeSignature, undefined)
-    assert.match(m.htmlBody, /Hallo zusammen[^]*src="cid:att1"/)
-    assert.deepEqual([m.attachments[1].filename, m.attachments[1].inline, m.attachments.length], ['foto.png', true, 2])
+    assert.match(m.htmlBody, /Hallo zusammen[^]*<b>Sig/)
     assert.equal((await w.lauf('mailholen', id)).code, 1, 'zweites Mal')
     assert.equal((await w.lauf('erledigt', id)).code, 0)
     assert.equal(w.stand().status, 'abgesendet')
+  })
+
+  test('E-Mail direkt über SMTP: Foto als related, genau einmal, Fehler werden nicht wiederholt', async (tc) => {
+    const mails = []; let modus = 'ok'
+    const srv = net.createServer((c) => {
+      let daten = false, puffer = '', mail = ''
+      const sag = (t) => c.write(t + '\r\n')
+      sag('220 test'); c.on('error', () => {})
+      c.on('data', (d) => {
+        puffer += d
+        for (let i; (i = puffer.indexOf('\r\n')) >= 0;) {
+          const z = puffer.slice(0, i); puffer = puffer.slice(i + 2)
+          if (daten) { if (z === '.') { daten = false; mails.push(mail); mail = ''; if (modus === 'abbruch') c.destroy(); else sag('250 ok') } else mail += z + '\n' } else if (/^EHLO/i.test(z)) c.write('250-test\r\n250 AUTH PLAIN\r\n')
+          else if (/^AUTH/i.test(z)) sag(modus === 'auth' ? '535 nein' : '235 ok')
+          else if (/^DATA/i.test(z)) { daten = true; sag('354 los') } else sag('250 ok')
+        }
+      })
+    })
+    await new Promise((r) => srv.listen(0, '127.0.0.1', r))
+    tc.after(() => srv.close())
+    process.env.BEWERBUNG_SMTP_PORT = String(srv.address().port)
+    const w = await welt(tc, (m, x, knopf) => { if (knopf(/Ja, senden/)) x.druecke(knopf(/Ja/)) })
+    fs.writeFileSync(path.join(w.home, 'gmail-zugang.json'), JSON.stringify({ user: 'max@example.com', pass: 'a'.repeat(16) }))
+    fs.mkdirSync(path.join(w.home, 'signatur')); fs.writeFileSync(path.join(w.home, 'signatur/foto.png'), 'bild'); fs.writeFileSync(path.join(w.home, 'signatur/signatur.html'), '<img src="foto.png">')
+    const los = async (an) => { const id = (await w.lauf('mail', an, '--firma', 'F', '--betreff', 'B', '--text', 'Hallo')).aus.slice(0, 6); const l = await w.lauf('warten', '--minuten', '0.2'); assert.match(l.aus, /"id"/, l.aus); return w.stand(id) }
+    const b = await los('a@firma.example')
+    assert.equal(b.status, 'abgesendet', b.ergebnis)
+    assert.equal(mails.length, 1)
+    assert.match(mails[0], /multipart\/mixed[^]*multipart\/related[^]*src=[^]*cid:bild0@signatur[^]*Content-Id: <bild0@signatur>[^]*Content-Disposition: inline[^]*lebenslauf\.pdf/i)
+    assert.equal((await w.lauf('absenden', b.id)).code, 1)
+    modus = 'auth'; assert.equal((await los('b@firma.example')).status, 'fehler')
+    modus = 'abbruch'; assert.equal((await los('c@firma.example')).status, 'unklar')
+    assert.equal(mails.length, 2)
   })
 
   test('Kommentar stoppt, alte Freigabe gilt nicht für neue Fassung', async (tc) => {
